@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { CryptoAsset, BinanceTicker, Jar } from '../types';
+import { useNavigationState } from '../hooks/useNavigationState';
+import { BankAccount, CryptoAsset, BinanceTicker, Jar } from '../types';
+import { groupCryptoAssets } from '../utils/cryptoPortfolio';
+import { bankAccountKey } from '../utils/bankAccounts';
+import { CryptoPurchaseHistory } from './CryptoPurchaseHistory';
+import { CurrencyInput } from './CurrencyInput';
+import { localizeText } from './TranslationLayer';
 import {
   POPULAR_BINANCE_SYMBOLS,
   DEFAULT_USD_VND_RATE,
@@ -16,8 +22,7 @@ import {
   TrendingDown,
   RefreshCw,
   Plus,
-  Trash2,
-  Edit2,
+  History,
   Coins,
   Search,
   Zap,
@@ -31,10 +36,11 @@ import {
 } from 'lucide-react';
 
 interface CryptoInvestmentProps {
+  bankAccounts?: BankAccount[];
   cryptoAssets: CryptoAsset[];
-  onAddCryptoAsset: (asset: Omit<CryptoAsset, 'id'>) => void;
-  onUpdateCryptoAsset: (asset: CryptoAsset) => void;
-  onDeleteCryptoAsset: (id: string) => void;
+  onAddCryptoAsset: (asset: Omit<CryptoAsset, 'id'>) => string | void;
+  onUpdateCryptoAsset: (asset: CryptoAsset) => string | void;
+  onDeleteCryptoAsset: (id: string) => string | void;
   isAmountsHidden: boolean;
   jars: Jar[];
   onMetricsChange?: (metrics: { currentValueVND: number; investedVND: number; pnlVND: number; pnlPercent: number }) => void;
@@ -48,6 +54,7 @@ interface CryptoSearchResult {
 }
 
 export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
+  bankAccounts = [],
   cryptoAssets,
   onAddCryptoAsset,
   onUpdateCryptoAsset,
@@ -57,6 +64,14 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
   onMetricsChange,
 }) => {
   const usdVndRate = getRuntimePreferences().usdVndRate || DEFAULT_USD_VND_RATE;
+  const en = getRuntimePreferences().language === 'en';
+  const t = (vi: string, english: string) => en ? english : vi;
+  const [historySymbol, setHistorySymbol] = useNavigationState<string | null>('overlay.cryptoHistory', null);
+  const [formError, setFormError] = useState('');
+  const [formBuyDate, setFormBuyDate] = useState(() => toLocalDateKey(new Date()));
+  const [formCostVND, setFormCostVND] = useState<number | ''>('');
+  const [manualCost, setManualCost] = useState(false);
+  const [formBankAccountId, setFormBankAccountId] = useState('CASH');
   const [tickers, setTickers] = useState<Record<string, BinanceTicker>>({});
   const [exchangePrices, setExchangePrices] = useState<Record<string, number>>({});
   const [isLoadingPrices, setIsLoadingPrices] = useState<boolean>(false);
@@ -66,8 +81,10 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   // Modal State
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
-  const [editingAsset, setEditingAsset] = useState<CryptoAsset | null>(null);
+  const [isModalOpen, setIsModalOpen] = useNavigationState('overlay.cryptoPurchase', false);
+  const [editingAssetId, setEditingAssetId] = useNavigationState<string | null>('crypto.editingAsset', null, 'context');
+  const editingAsset = cryptoAssets.find(item => item.id === editingAssetId) || null;
+  const setEditingAsset = (item: CryptoAsset | null) => setEditingAssetId(item?.id || null);
 
   // Form Fields
   const [formSymbol, setFormSymbol] = useState<string>('BTC');
@@ -83,6 +100,12 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
   const [isSearchingCoins, setIsSearchingCoins] = useState(false);
   const [coinSearchError, setCoinSearchError] = useState('');
   const [coinIconIds, setCoinIconIds] = useState<Record<string, number>>(COMMON_COIN_ICON_IDS);
+  useEffect(() => {
+    if (manualCost) return;
+    const cost = Number(formAmount) * Number(formBuyPrice) * usdVndRate;
+    setFormCostVND(Number.isFinite(cost) ? Math.round(cost) : '');
+  }, [formAmount, formBuyPrice, usdVndRate, manualCost]);
+  const positions = groupCryptoAssets(cryptoAssets, usdVndRate);
 
   const iconSymbols = [...new Set([
     ...cryptoAssets.map((asset) => asset.symbol.toUpperCase()),
@@ -236,12 +259,11 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
     totalCurrentValUSD += asset.amountHeld * currentPriceUSD;
   });
 
-  const totalInvestedVND = totalInvestedUSD * usdVndRate;
+  const totalInvestedVND = positions.reduce((sum, position) => sum + position.costVND, 0);
   const totalCurrentValVND = totalCurrentValUSD * usdVndRate;
-  const totalPnLUSD = totalCurrentValUSD - totalInvestedUSD;
-  const totalPnLVND = totalPnLUSD * usdVndRate;
+  const totalPnLVND = totalCurrentValVND - totalInvestedVND;
   const totalPnLPercent =
-    totalInvestedUSD > 0 ? (totalPnLUSD / totalInvestedUSD) * 100 : 0;
+    totalInvestedVND > 0 ? (totalPnLVND / totalInvestedVND) * 100 : 0;
 
   useEffect(() => {
     onMetricsChange?.({
@@ -257,8 +279,11 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
     setEditingAsset(null);
     setFormSymbol(symbolDefault);
     setFormName(nameDefault);
-    setFormAmount('1');
-    setFormLinkedJarCode('FFA');
+    setFormAmount('');
+    const fundingJar = jars.find(jar => jar.code === 'FFA') || jars[0];
+    setFormLinkedJarCode(fundingJar?.code || '');
+    setFormBankAccountId(bankAccounts.find(account => fundingJar && bankAccountKey(account) === bankAccountKey(fundingJar))?.id || 'CASH');
+    setManualCost(false); setFormError(''); setFormBuyDate(toLocalDateKey(new Date()));
     setFormExchange('Binance');
     setFormMarketPair(`${symbolDefault.toUpperCase()}USDT`);
     setCoinSearch(symbolDefault);
@@ -267,9 +292,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
     const initialPrice = priceDefault || (liveTicker ? liveTicker.lastPrice : '60000');
     setFormBuyPrice(initialPrice);
     
-    const jarObj = jars.find((j) => j.code === 'FFA');
-    const jarName = jarObj ? jarObj.name : 'Tự Do Tài Chính';
-    setFormNotes(`Đầu tư tích sản từ Hũ ${jarName} (FFA)`);
+    setFormNotes('');
     setIsModalOpen(true);
   };
 
@@ -279,6 +302,8 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
     setFormName(asset.name);
     setFormAmount(asset.amountHeld.toString());
     setFormBuyPrice(asset.buyPriceUSD.toString());
+    setManualCost(true); setFormCostVND(asset.purchaseCostVND ?? Math.round(asset.amountHeld * asset.buyPriceUSD * usdVndRate));
+    setFormBuyDate(asset.buyDate || toLocalDateKey(new Date())); setFormBankAccountId(asset.fundingBankAccountId || 'CASH'); setFormError('');
     setFormLinkedJarCode(asset.linkedJarCode || 'FFA');
     setFormNotes(asset.notes || '');
     setFormExchange(asset.exchange || 'Binance');
@@ -314,7 +339,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
     setFormLinkedJarCode(jarCode);
     const selectedJar = jars.find((j) => j.code === jarCode);
     if (selectedJar) {
-      setFormNotes(`Đầu tư tích sản từ Hũ ${selectedJar.name} (${selectedJar.code})`);
+      setFormBankAccountId(bankAccounts.find(account => bankAccountKey(account) === bankAccountKey(selectedJar))?.id || 'CASH');
     }
   };
 
@@ -335,40 +360,52 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
 
   const handleSaveAsset = (e: React.FormEvent) => {
     e.preventDefault();
-    const amount = parseFloat(formAmount) || 0;
-    const price = parseFloat(formBuyPrice) || 0;
+    if (editingAssetId && !editingAsset) {
+      setFormError(t('Khoản mua này không còn tồn tại. Hãy đóng form và mở lại.', 'This purchase no longer exists. Close the form and reopen it.')); return;
+    }
+    const amount = Number(formAmount);
+    const price = formBuyPrice.trim() ? Number(formBuyPrice) : NaN;
 
-    if (amount <= 0 || price < 0) {
-      alert('Số lượng phải lớn hơn 0 và giá mua không được là số âm!');
+    if (!Number.isFinite(amount) || !Number.isFinite(price) || amount <= 0 || price < 0 ||
+      (!editingAsset || editingAsset.purchaseCostVND !== undefined) && price > 0 && (!formCostVND || formCostVND <= 0)) {
+      setFormError(t('Số lượng, giá mua và số tiền thực chi phải hợp lệ.', 'Enter a valid quantity, price and actual cash cost.'));
       return;
     }
 
+    let result: string | void;
     if (editingAsset) {
-      onUpdateCryptoAsset({
+      result = onUpdateCryptoAsset({
         ...editingAsset,
         symbol: formSymbol.toUpperCase(),
         name: formName,
         amountHeld: amount,
         buyPriceUSD: price,
+        buyDate: formBuyDate,
+        linkedJarId: jars.find(jar => jar.code === formLinkedJarCode)?.id,
+        purchaseCostVND: editingAsset.purchaseCostVND !== undefined ? (price === 0 ? 0 : Number(formCostVND)) : undefined,
+        fundingBankAccountId: editingAsset.purchaseCostVND !== undefined && price > 0 && formBankAccountId !== 'CASH' ? formBankAccountId : undefined,
         linkedJarCode: formLinkedJarCode,
         notes: formNotes,
         exchange: formExchange,
         marketPair: formMarketPair,
       });
     } else {
-      onAddCryptoAsset({
+      result = onAddCryptoAsset({
         symbol: formSymbol.toUpperCase(),
         name: formName,
         amountHeld: amount,
         buyPriceUSD: price,
-        buyDate: toLocalDateKey(new Date()),
+        buyDate: formBuyDate,
+        linkedJarId: jars.find(jar => jar.code === formLinkedJarCode)?.id,
+        purchaseCostVND: price === 0 ? 0 : Number(formCostVND),
+        fundingBankAccountId: price > 0 && formBankAccountId !== 'CASH' ? formBankAccountId : undefined,
         linkedJarCode: formLinkedJarCode,
         notes: formNotes,
         exchange: formExchange,
         marketPair: formMarketPair,
       });
     }
-
+    if (result) { setFormError(localizeText(result, en ? 'en' : 'vi')); return; }
     setIsModalOpen(false);
   };
 
@@ -460,8 +497,8 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
             <div className="mt-3">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Lãi / lỗ chưa thực hiện</div>
-                <div className={`mt-1 font-mono text-sm font-black ${totalPnLUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {totalPnLUSD >= 0 ? '+' : ''}{formatVND(totalPnLVND, isAmountsHidden)} <span className="whitespace-nowrap">({totalPnLUSD >= 0 ? '+' : ''}{totalPnLPercent.toFixed(2)}%)</span>
+                <div className={`mt-1 font-mono text-sm font-black ${totalPnLVND >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                  {totalPnLVND >= 0 ? '+' : ''}{formatVND(totalPnLVND, isAmountsHidden)} <span className="whitespace-nowrap">({totalPnLVND >= 0 ? '+' : ''}{totalPnLPercent.toFixed(2)}%)</span>
                 </div>
               </div>
             </div>
@@ -482,16 +519,16 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
             </div>
           </div>
 
-          {/* Card 4: Linked FFA Jar Sync Info */}
+          {/* Purchases consume the selected jar budget, not necessarily FFA. */}
           <div className="bg-[#18181b] p-5 rounded-2xl border border-zinc-800 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-zinc-400 font-semibold">
-              <span>Trích Từ Hũ Tự Do Tài Chính</span>
+            <div data-no-translate="true" className="flex items-center justify-between text-xs text-zinc-400 font-semibold">
+              <span>{t('Nguồn vốn mua coin', 'Purchase funding')}</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                FFA Jar
+                {t('Theo hũ đã chọn', 'Selected jar')}
               </span>
             </div>
-            <div className="mt-2 text-xs text-zinc-300 leading-relaxed">
-              Các tài sản số được tự động kết nối với danh mục đầu tư tích sản thuộc hũ FFA để tối ưu dòng tiền thụ động.
+            <div data-no-translate="true" className="mt-2 text-xs text-zinc-300 leading-relaxed">
+              {t('Lần mua mới tự ghi khoản chi từ hũ và tài khoản đã chọn. Các khoản cũ không bị trừ tiền lại.', 'New purchases automatically record an expense against the selected jar and account. Legacy holdings are not charged again.')}
             </div>
             <div className="text-[10px] text-zinc-500 mt-2 font-mono">
               Binance Sync: {lastUpdated ? lastUpdated : 'Đang tải...'}
@@ -512,7 +549,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
             }`}
           >
             <Coins className="w-4 h-4" />
-            <span>Danh Mục Đang Nắm Giữ ({cryptoAssets.length})</span>
+            <span>Danh Mục Đang Nắm Giữ ({positions.length})</span>
           </button>
 
           <button
@@ -576,7 +613,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                   <tr className="bg-[#18181b] text-zinc-400 border-b border-zinc-800 uppercase font-mono tracking-wider">
                     <th className="py-3.5 px-6 font-bold">Tài Sản</th>
                     <th className="py-3.5 px-4 font-bold text-right">Số Lượng</th>
-                    <th className="py-3.5 px-4 font-bold text-right">Giá Vốn (Entry)</th>
+                    <th data-no-translate="true" className="py-3.5 px-4 font-bold text-right">{t('Giá vốn bình quân', 'Average entry price')}</th>
                     <th className="py-3.5 px-4 font-bold text-right">Giá Sàn Live</th>
                     <th className="py-3.5 px-4 font-bold text-right">Giá Trị Hiện Tại ({getDisplayCurrencyCode()})</th>
                     <th className="py-3.5 px-4 font-bold text-right">Lãi / Lỗ (PnL)</th>
@@ -584,10 +621,11 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-800/60 font-medium text-zinc-200">
-                  {cryptoAssets.map((asset) => {
+                  {positions.map((position) => {
+                    const asset = { ...position.lots[0], symbol: position.symbol, amountHeld: position.amountHeld, buyPriceUSD: position.buyPriceUSD };
                     const symbolUSDT = `${asset.symbol.toUpperCase()}USDT`;
                     const ticker = tickers[symbolUSDT];
-                    const livePriceUSD = getAssetCurrentPrice(asset);
+                    const livePriceUSD = position.lots.reduce((sum, lot) => sum + lot.amountHeld * getAssetCurrentPrice(lot), 0) / position.amountHeld;
                     const priceChange24h =
                       (asset.exchange || 'Binance') === 'Binance' && ticker
                         ? parseFloat(ticker.priceChangePercent)
@@ -595,15 +633,14 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
 
                     const currentValUSD = asset.amountHeld * livePriceUSD;
                     const currentValVND = currentValUSD * usdVndRate;
-                    const pnlUSD = currentValUSD - asset.amountHeld * asset.buyPriceUSD;
-                    const pnlVND = pnlUSD * usdVndRate;
+                    const pnlVND = currentValVND - position.costVND;
                     const pnlPercent =
-                      asset.buyPriceUSD > 0
-                        ? (pnlUSD / (asset.amountHeld * asset.buyPriceUSD)) * 100
+                      position.costVND > 0
+                        ? (pnlVND / position.costVND) * 100
                         : 0;
 
                     return (
-                      <tr key={asset.id} className="hover:bg-[#18181b] transition-colors">
+                      <tr key={position.symbol} data-crypto-position={position.symbol} className="hover:bg-[#18181b] transition-colors">
                         <td className="py-4 px-6">
                           <div className="flex items-center space-x-3">
                             <CoinIcon symbol={asset.symbol} coinMarketCapId={coinIconIds[asset.symbol.toUpperCase()]} />
@@ -611,18 +648,18 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                               <div className="font-extrabold text-white text-sm">
                                 {asset.name} ({asset.symbol})
                               </div>
-                              <div className="text-[10px] text-zinc-400">
-                                Hũ: {asset.linkedJarCode || 'FFA'} • {asset.notes ? <span data-no-translate="true">{asset.notes}</span> : 'Tích sản'}
+                              <div data-no-translate="true" className="text-[10px] text-zinc-400">
+                                {position.lots.length} {t('lần ghi nhận', 'purchase lots')} · {t('Hũ', 'Jars')}: {[...new Set(position.lots.map(lot => lot.linkedJarCode).filter(Boolean))].join(', ') || '—'}
                               </div>
                             </div>
                           </div>
                         </td>
 
-                        <td className="py-4 px-4 text-right font-mono font-bold text-white">
+                        <td data-position-quantity className="py-4 px-4 text-right font-mono font-bold text-white">
                           {isAmountsHidden ? '••••' : asset.amountHeld} {asset.symbol}
                         </td>
 
-                        <td className="py-4 px-4 text-right font-mono text-zinc-400">
+                        <td data-position-average className="py-4 px-4 text-right font-mono text-zinc-400">
                           {asset.buyPriceUSD === 0 ? (
                             <span className="inline-flex rounded-full border border-sky-500/20 bg-sky-500/10 px-2 py-1 text-[10px] font-bold text-sky-400">
                               Airdrop · {formatUSD(0, isAmountsHidden)}
@@ -658,38 +695,38 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                         <td className="py-4 px-4 text-right font-mono">
                           <div
                             className={`font-bold inline-flex items-center space-x-1 ${
-                              pnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              pnlVND >= 0 ? 'text-emerald-400' : 'text-rose-400'
                             }`}
                           >
-                            <span>{pnlUSD >= 0 ? '+' : ''}</span>
+                            <span>{pnlVND >= 0 ? '+' : ''}</span>
                             <span>{formatVND(pnlVND, isAmountsHidden)}</span>
                           </div>
                           <div
                             className={`text-[10px] font-bold ${
-                              pnlUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                              pnlVND >= 0 ? 'text-emerald-400' : 'text-rose-400'
                             }`}
                           >
                             {asset.buyPriceUSD === 0
                               ? 'Lợi nhuận từ airdrop'
-                              : `${pnlUSD >= 0 ? '+' : ''}${pnlPercent.toFixed(2)}%`}
+                              : `${pnlVND >= 0 ? '+' : ''}${pnlPercent.toFixed(2)}%`}
                           </div>
                         </td>
 
                         <td className="py-4 px-6 text-center">
                           <div className="flex items-center justify-center space-x-2">
                             <button
-                              onClick={() => handleOpenEditModal(asset)}
-                              className="p-1.5 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors"
-                              title="Sửa"
+                              onClick={() => setHistorySymbol(position.symbol)}
+                              className="min-h-11 min-w-11 cursor-pointer p-2 text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-lg transition-colors"
+                              title={t('Lịch sử mua', 'Purchase history')} aria-label={t('Lịch sử mua', 'Purchase history') + ' ' + position.symbol}
                             >
-                              <Edit2 className="w-3.5 h-3.5" />
+                              <History className="w-4 h-4" />
                             </button>
                             <button
-                              onClick={() => onDeleteCryptoAsset(asset.id)}
-                              className="p-1.5 text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-lg transition-colors"
-                              title="Xóa"
+                              onClick={() => handleOpenAddModal(position.symbol, position.name, String(livePriceUSD || position.buyPriceUSD))}
+                              className="min-h-11 min-w-11 cursor-pointer rounded-lg p-2 text-amber-400 hover:bg-zinc-800"
+                              title={t('Mua thêm', 'Buy more')} aria-label={t('Mua thêm', 'Buy more') + ' ' + position.symbol}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Plus className="w-4 h-4" />
                             </button>
                           </div>
                         </td>
@@ -823,9 +860,11 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
       )}
 
       {/* MODAL: ADD / EDIT CRYPTO ASSET */}
+      {historySymbol && <CryptoPurchaseHistory symbol={historySymbol} lots={cryptoAssets.filter(asset => asset.symbol.toUpperCase() === historySymbol)} hidden={isAmountsHidden}
+        onClose={() => setHistorySymbol(null)} onEdit={asset => { setHistorySymbol(null); handleOpenEditModal(asset); }} onDelete={onDeleteCryptoAsset} />}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto">
-          <div className="bg-[#18181b] rounded-[32px] shadow-2xl max-w-md w-full overflow-hidden border border-zinc-800 text-zinc-100 my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 overflow-y-auto" onMouseDown={event => { if (event.target === event.currentTarget) setIsModalOpen(false); }}>
+          <div role="dialog" aria-modal="true" aria-label={t('Ghi nhận mua coin', 'Record crypto purchase')} className="bg-[#18181b] rounded-[32px] shadow-2xl max-w-md w-full overflow-hidden border border-zinc-800 text-zinc-100 my-auto">
             <div className="bg-[#121214] p-5 flex items-center justify-between border-b border-zinc-800">
               <div className="flex items-center space-x-3">
                 <div className="p-2.5 bg-amber-500/10 text-amber-400 rounded-2xl border border-amber-500/20">
@@ -836,6 +875,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                 </h3>
               </div>
               <button
+                type="button" aria-label={t('Đóng', 'Close')}
                 onClick={() => setIsModalOpen(false)}
                 className="text-zinc-400 hover:text-white p-1.5 rounded-xl hover:bg-zinc-800 transition-colors"
               >
@@ -843,7 +883,8 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
               </button>
             </div>
 
-            <form onSubmit={handleSaveAsset} className="p-6 space-y-4">
+            <form onSubmit={handleSaveAsset} className="max-h-[75dvh] overflow-y-auto p-6 space-y-4">
+              {formError && <p role="alert" data-no-translate="true" className="rounded-xl border border-rose-500/30 p-3 text-xs text-rose-300">{formError}</p>}
               {/* 1. Coin Selector */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold uppercase text-zinc-400">
@@ -862,7 +903,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                     <Search className="absolute left-3.5 top-3.5 w-4 h-4 text-zinc-500" />
                     <input
                       type="search"
-                      value={coinSearch}
+                      aria-required="true" value={coinSearch}
                       onChange={(event) => setCoinSearch(event.target.value)}
                       placeholder="Nhập BTC, ETH, PEPE..."
                       autoComplete="off"
@@ -914,7 +955,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
               {/* 2. Buy Price USD with live price button */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold uppercase text-zinc-400">
+                  <label htmlFor="crypto-unit-price" className="block text-xs font-bold uppercase text-zinc-400">
                     2. Giá Vốn (USD)
                   </label>
                   <button
@@ -928,6 +969,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                 </div>
                 <div className="relative">
                   <input
+                    id="crypto-unit-price"
                     type={isAmountsHidden ? 'password' : 'number'}
                     min="0"
                     step="any"
@@ -952,6 +994,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                   3. Số Lượng Nắm Giữ
                 </label>
                 <input
+                  id="crypto-quantity"
                   type={isAmountsHidden ? 'password' : 'number'}
                   step="any"
                   value={formAmount}
@@ -968,6 +1011,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                   4. Trích Từ Hũ Tài Chính Nào?
                 </label>
                 <select
+                  id="crypto-funding-jar" required
                   value={formLinkedJarCode}
                   onChange={(e) => handleSelectJar(e.target.value)}
                   className="w-full p-3 bg-[#121214] border border-zinc-700 rounded-2xl font-bold text-xs text-white focus:outline-none focus:border-amber-400 cursor-pointer"
@@ -980,6 +1024,15 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                 </select>
               </div>
 
+              <div data-no-translate="true" className="space-y-3">
+                <label className="block text-xs font-bold text-zinc-300"><span>{t('Ngày mua', 'Purchase date')}</span><input id="crypto-purchase-date" type="date" required max={toLocalDateKey(new Date())} value={formBuyDate} onChange={event => setFormBuyDate(event.target.value)} className="form-input mt-2" /></label>
+                {(!editingAsset || editingAsset.purchaseCostVND !== undefined) && Number(formBuyPrice) > 0 ? <>
+                  <label className="block text-xs font-bold text-zinc-300"><span>{t('Số tiền thực chi', 'Actual cash paid')} ({getDisplayCurrencyCode()})</span><CurrencyInput id="crypto-cash-cost" required value={formCostVND} onValueChange={value => { setManualCost(true); setFormCostVND(value); }} min={0} hideAmount={isAmountsHidden} className="form-input mt-2 font-mono" /></label>
+                  <label className="block text-xs font-bold text-zinc-300"><span>{t('Tài khoản chi tiền', 'Paying account')}</span><select id="crypto-paying-account" required value={formBankAccountId} onChange={event => setFormBankAccountId(event.target.value)} className="form-input mt-2"><option value="CASH">{t('Tiền mặt / tài khoản chưa khai báo', 'Cash / untracked account')}</option>{bankAccounts.map(account => <option key={account.id} value={account.id}>{account.bankName} · {account.accountNumber}</option>)}</select></label>
+                  <p className="rounded-xl border border-amber-500/30 p-3 text-[11px] leading-relaxed text-amber-300">{t('Lưu lần mua sẽ ghi một khoản chi từ hũ đã chọn và trừ số dư tài khoản chi tiền nếu có. Có thể sửa số tiền thực chi để bao gồm phí và tỷ giá thực tế.', 'Saving this purchase records one jar expense and deducts from the selected account, if any. Adjust actual cash paid for fees and the real exchange rate.')}</p>
+                </> : <p className="rounded-xl border border-zinc-700 p-3 text-[11px] text-zinc-400">{editingAsset && editingAsset.purchaseCostVND === undefined ? t('Bản ghi cũ: chỉ sửa thông tin coin; không tự ghi thêm khoản chi đã có thể được bạn nhập thủ công.', 'Legacy holding: only updates the holding; does not create an expense you may have already recorded.') : t('Coin miễn phí / airdrop: không trừ tiền hũ hoặc tài khoản.', 'Free coins / airdrop: no jar or account deduction.')}</p>}
+              </div>
+
               {/* 5. Notes */}
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold uppercase text-zinc-400">
@@ -988,6 +1041,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                 <input
                   type="text"
                   value={formNotes}
+                  maxLength={1000}
                   onChange={(e) => setFormNotes(e.target.value)}
                   placeholder="VD: Mua tích sản tháng này"
                   className="w-full p-3 bg-[#121214] border border-zinc-700 rounded-2xl font-medium text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400"

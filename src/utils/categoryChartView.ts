@@ -6,6 +6,8 @@ export interface CategoryChartView {
   groups: { name: string; members: string[] }[];
 }
 export interface ChartCategoryRow extends CategoryTotal { sourceNames: string[] }
+/** The customised chart for one cycle; in memory only, so another cycle or a reload starts fresh. */
+export type SavedChartViews = Partial<Record<'income' | 'expense', { cycleId: string; view: CategoryChartView }>>;
 export const defaultCategoryChartView = (): CategoryChartView => ({ selectedNames: null, groups: [] });
 
 export function buildCategoryChartView(categories: CategoryTotal[], view: CategoryChartView): ChartCategoryRow[] {
@@ -29,6 +31,15 @@ export function buildCategoryChartView(categories: CategoryTotal[], view: Catego
   }
   result.push(...available.filter(row => !used.has(row.name)).map(row => ({ ...row, sourceNames: [row.name] })));
   return result.sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name, 'vi'));
+}
+
+/** Opens the transaction history on one chart row (a category, or a group of them). */
+export interface CategoryFocus {
+  label: string;
+  isCustom?: boolean;
+  names: string[];
+  type: 'income' | 'expense';
+  cycleId: string; // 'CURRENT' or a monthly summary id.
 }
 
 export function getChartCategoryTransactions(transactions: Transaction[], type: 'income' | 'expense', sourceNames: string[]): Transaction[] {

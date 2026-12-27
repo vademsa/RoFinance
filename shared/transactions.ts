@@ -1,7 +1,7 @@
 /** A bank-only receipt never allocates funds to a jar. */
-export function isBankOnlyIncome(transaction: { type?: unknown; bankAccountId?: unknown; jarId?: unknown }) {
-  return transaction.type === 'income' && typeof transaction.bankAccountId === 'string'
-    && transaction.bankAccountId.length > 0 && transaction.jarId === '';
+export function isBankOnlyIncome(transaction: { type?: unknown; bankAccountId?: unknown; jarId?: unknown; loanComponent?: unknown }) {
+  return transaction.type === 'income' && transaction.jarId === '' && (transaction.loanComponent === 'interest' ||
+    typeof transaction.bankAccountId === 'string' && transaction.bankAccountId.length > 0);
 }
 
 /** A bank-only expense is recorded directly against a bank account, not a jar. */

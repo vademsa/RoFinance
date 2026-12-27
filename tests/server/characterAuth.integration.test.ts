@@ -30,7 +30,7 @@ test('isolated HTTP/auth: real requireAuth accepts signed web sessions and mobil
       authPool = dbModule.pool;
       database = authPool;
       await database.query(`CREATE TABLE users (id UUID PRIMARY KEY);
-        CREATE TABLE user_data (user_id UUID PRIMARY KEY REFERENCES users(id), data JSONB NOT NULL);
+        CREATE TABLE user_data (user_id UUID PRIMARY KEY REFERENCES users(id), data JSONB NOT NULL, revision BIGINT NOT NULL DEFAULT 0);
         CREATE TABLE mobile_sessions (id UUID PRIMARY KEY, user_id UUID REFERENCES users(id),
           expires_at TIMESTAMPTZ NOT NULL, revoked_at TIMESTAMPTZ)`);
       await database.query(CHARACTER_SCHEMA_SQL);

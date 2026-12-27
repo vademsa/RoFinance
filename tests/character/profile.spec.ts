@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { characterFixture, startDraw } from './fixture';
+import { characterFixture, openJars, startDraw } from './fixture';
 
 async function openProfile(page: import('@playwright/test').Page) {
   await page.goto('/');
@@ -142,8 +142,8 @@ test('reload confirms fragment exchange even though returned item is already own
   await expect(page.getByRole('button', { name: 'Confirm again', exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('button', { name: 'Character profile', exact: true }).click();
+  // An exchange is retried directly; only a pending draw opens the draw dialog.
   await page.getByRole('button', { name: 'Confirm again', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /^Confirm draw again/ }).click();
   await expect(page.getByRole('button', { name: 'Confirm again', exact: true })).toHaveCount(0);
   expect(fixture.exchangeRequests).toHaveLength(2);
   expect(fixture.exchangeRequests[0]).toBe(fixture.exchangeRequests[1]);
@@ -183,5 +183,5 @@ test('unavailable companion never blocks finance; Vietnamese profile is explicit
   await expect(page.getByRole('heading', { name: 'Hồ sơ nhân vật' })).toBeVisible();
   await expect(page.getByText('Hồ sơ nhân vật chưa sẵn sàng.', { exact: false })).toBeVisible();
   await page.getByRole('button', { name: 'Quay lại', exact: true }).click();
-  await expect(page.locator('.character-companion')).toBeVisible();
+  await openJars(page);
 });

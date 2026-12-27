@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { DEFAULT_JARS } from '../../src/constants/defaultData';
 import { DEFAULT_APP_PREFERENCES } from '../../src/lib/preferences';
 import type { LocalAppData } from '../../src/lib/localDb';
@@ -11,7 +11,7 @@ export async function startDraw(page: Page, language: 'vi' | 'en' = 'en') {
 }
 
 // All requests are intercepted: these synthetic finances never reach a real backend.
-export async function characterFixture(page: Page, options: { light?: boolean; fragments?: number; spentPoints?: number; bonusPoints?: number; ownedItemIds?: string[]; duplicateItemCounts?: Record<string, number>; failMaterialAfterCommit?: boolean; failDrawAfterCommit?: boolean; failDrawAfterCommitAt?: number; failExchangeAfterCommit?: boolean; malformedDrawAfterCommit?: boolean; offline?: boolean; language?: 'vi' | 'en'; drawRoll?: number; drawItemIndex?: number; pityCount?: number; drawDelayMs?: number } = {}) {
+export async function characterFixture(page: Page, options: { prepareFinance?: (finance: LocalAppData) => LocalAppData; experience?: 'simple' | 'full'; entryForm?: 'quick' | 'full'; light?: boolean; fragments?: number; spentPoints?: number; bonusPoints?: number; ownedItemIds?: string[]; duplicateItemCounts?: Record<string, number>; failMaterialAfterCommit?: boolean; failDrawAfterCommit?: boolean; failDrawAfterCommitAt?: number; failExchangeAfterCommit?: boolean; malformedDrawAfterCommit?: boolean; offline?: boolean; language?: 'vi' | 'en'; drawRoll?: number; drawItemIndex?: number; pityCount?: number; drawDelayMs?: number } = {}) {
   const today = vietnamDate();
   const cycle = salaryCycle(today, 25);
   let finance: LocalAppData = {
@@ -22,9 +22,10 @@ export async function characterFixture(page: Page, options: { light?: boolean; f
       date: today, description: 'Synthetic lunch', category: 'Ăn uống', paymentMethodCode: 'CASH' }],
     archivedJars: [], activeJarPlanId: 'custom', jarPlanSnapshots: [], customCategories: [], bankAccounts: [],
     cryptoAssets: [], safetyInvestments: [], debtItems: [], isAmountsHidden: false,
-    preferences: { ...DEFAULT_APP_PREFERENCES, theme: options.light ? 'light' : 'dark', language: options.language || 'en', monthlyResetDay: 25 },
+    preferences: { ...DEFAULT_APP_PREFERENCES, theme: options.light ? 'light' : 'dark', language: options.language || 'en', monthlyResetDay: 25, experience: options.experience || 'full', entryForm: options.entryForm || 'full' },
     activeCycleStart: cycle.start, monthlySummaries: [], updatedAt: new Date().toISOString(),
   };
+  if (options.prepareFinance) finance = options.prepareFinance(finance);
   let state = newCharacter(finance, today);
   state.fragments = options.fragments || 0;
   state.spentPoints = options.spentPoints ?? 0;
@@ -124,4 +125,10 @@ export async function characterFixture(page: Page, options: { light?: boolean; f
     updateRelease: () => { apiRevision = 'b'.repeat(64); },
     spendPointsElsewhere: () => { state = drawCharacter(state, options.drawRoll ?? 1895000, options.drawItemIndex ?? 0).state; },
     delayProfiles: (ms: number) => { profileDelayMs = ms; } };
+}
+
+/** The companion card and allocation plans live on the jar page, not on the overview. */
+export async function openJars(page: Page) {
+  await page.getByRole('button', { name: /^(Quản lý hũ|Manage jars)$/ }).click();
+  await expect(page.locator('.character-companion')).toBeVisible();
 }

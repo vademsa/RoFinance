@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
+import { useNavigationState } from '../hooks/useNavigationState';
 import { Bitcoin, Eye, EyeOff, Landmark, PieChart, ShieldCheck, Sparkles, WalletCards } from 'lucide-react';
-import type { CryptoAsset, Jar, SafetyInvestment } from '../types';
+import type { BankAccount, CryptoAsset, Jar, SafetyInvestment } from '../types';
+import { groupCryptoAssets } from '../utils/cryptoPortfolio';
 import { DEFAULT_USD_VND_RATE } from '../constants/defaultData';
 import { formatVND } from '../utils/formatters';
 import { getRuntimePreferences } from '../lib/preferences';
@@ -11,13 +13,15 @@ import {
 import {
   calculateSafetyInvestmentReturn,
   getSafetyInvestmentRemaining,
+  groupSafetyProducts,
 } from '../utils/safetyInvestments';
 
 interface InvestmentDashboardProps {
+  bankAccounts?: BankAccount[];
   cryptoAssets: CryptoAsset[];
-  onAddCryptoAsset: (asset: Omit<CryptoAsset, 'id'>) => void;
-  onUpdateCryptoAsset: (asset: CryptoAsset) => void;
-  onDeleteCryptoAsset: (id: string) => void;
+  onAddCryptoAsset: (asset: Omit<CryptoAsset, 'id'>) => string | void;
+  onUpdateCryptoAsset: (asset: CryptoAsset) => string | void;
+  onDeleteCryptoAsset: (id: string) => string | void;
   safetyInvestments: SafetyInvestment[];
   onAddSafetyInvestment: (investment: Omit<SafetyInvestment, 'id'>) => void;
   onUpdateSafetyInvestment: (investment: SafetyInvestment) => void;
@@ -32,10 +36,7 @@ export function calculateInvestmentOverview(
   safetyInvestments: SafetyInvestment[],
   usdVndRate: number
 ) {
-  const cryptoCapital = cryptoAssets.reduce(
-    (total, asset) => total + Math.max(0, asset.amountHeld) * Math.max(0, asset.buyPriceUSD) * usdVndRate,
-    0
-  );
+  const cryptoCapital = groupCryptoAssets(cryptoAssets, usdVndRate).reduce((sum, group) => sum + group.costVND, 0);
   const safetyCapital = safetyInvestments.reduce(
     (total, investment) => total + getSafetyInvestmentRemaining(investment),
     0
@@ -57,6 +58,7 @@ export function calculateInvestmentOverview(
 }
 
 export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
+  bankAccounts = [],
   cryptoAssets,
   onAddCryptoAsset,
   onUpdateCryptoAsset,
@@ -69,7 +71,7 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
   onToggleHideAmounts,
   jars,
 }) => {
-  const [activeInvestmentType, setActiveInvestmentType] = useState<'crypto' | 'safe'>('crypto');
+  const [activeInvestmentType, setActiveInvestmentType] = useNavigationState<'crypto' | 'safe'>('investment.type', 'crypto', 'page');
   const preferences = getRuntimePreferences();
   const isEnglish = preferences.language === 'en';
   const usdVndRate = preferences.usdVndRate || DEFAULT_USD_VND_RATE;
@@ -151,8 +153,8 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
               </div>
               <div className="mt-3"><div className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">Lãi / lỗ tài sản số</div><div className={`mt-1 font-mono text-sm font-black ${cryptoMetrics.pnlVND >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{cryptoMetrics.pnlVND >= 0 ? '+' : ''}{formatVND(cryptoMetrics.pnlVND, isAmountsHidden)} <span className="whitespace-nowrap">({cryptoMetrics.pnlVND >= 0 ? '+' : ''}{cryptoMetrics.pnlPercent.toFixed(2)}%)</span></div></div>
               <p className="mt-2 text-xs text-zinc-400">
-                {cryptoAssets.length} {isEnglish ? cryptoAssets.length === 1 ? 'digital asset' : 'digital assets' : 'tài sản số'} ·{' '}
-                {safetyInvestments.length} {isEnglish ? safetyInvestments.length === 1 ? 'safety deposit' : 'safety deposits' : 'khoản gửi an toàn'}
+                {new Set(cryptoAssets.map(asset => asset.symbol.trim().toUpperCase())).size} {isEnglish ? 'coin types' : 'loại coin'} ·{' '}
+                {groupSafetyProducts(safetyInvestments).length} {isEnglish ? 'savings products' : 'sản phẩm tiết kiệm'}
               </p>
             </div>
           </article>
@@ -219,6 +221,7 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
 
       {activeInvestmentType === 'crypto' ? (
         <CryptoInvestment
+          bankAccounts={bankAccounts}
           cryptoAssets={cryptoAssets}
           onAddCryptoAsset={onAddCryptoAsset}
           onUpdateCryptoAsset={onUpdateCryptoAsset}

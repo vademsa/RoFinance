@@ -1,6 +1,9 @@
 import React, { lazy, Suspense, useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react';
+import { NavigationHistoryProvider, useNavigationHistory, useNavigationState } from './hooks/useNavigationState';
 import { Jar, Transaction, BankAccount, CryptoAsset, DebtItem, JarPlanSnapshot, MonthlyCycleSummary, SafetyInvestment, TransactionCategory } from './types';
-import { Sparkles } from 'lucide-react';
+import { Plus, Sparkles } from 'lucide-react';
+import { type Loan, replaceLoan } from '../shared/lending';
+import { LendingPanel } from './components/LendingPanel';
 import {
   DEFAULT_JARS,
   DEFAULT_BANK_ACCOUNTS,
@@ -11,9 +14,11 @@ import {
 } from './constants/defaultData';
 import { Navbar } from './components/Navbar';
 import { JarManagement } from './components/JarManagement';
+import { JarCycleView } from './components/JarCycleView';
 import { TransactionList } from './components/TransactionList';
 import { IncomeAllocatorModal } from './components/IncomeAllocatorModal';
 import { TransactionModal } from './components/TransactionModal';
+import { DeleteTransactionDialog } from './components/DeleteTransactionDialog';
 import { TransactionImportModal } from './components/TransactionImportModal';
 import { HistoricalBalanceModal } from './components/HistoricalBalanceModal';
 import { BankAccountsModal } from './components/BankAccountsModal';
@@ -48,6 +53,7 @@ import {
 } from './utils/bankAccounts';
 import { isBankOnlyIncome, isBankOnlyTransaction } from '../shared/transactions';
 import { syncBankTransactionSummaries } from './utils/bankIncome';
+import { createCryptoPurchaseTransaction } from './utils/cryptoPortfolio';
 import { allocateSalary, type SalaryReceiptInput } from './utils/salaryAllocation';
 import {
   adjustCompletedCycleIncome,
@@ -73,10 +79,21 @@ import {
 } from './utils/historicalBalances';
 import { migrateTransactionPaymentMethods } from './utils/paymentMethods';
 import { findBankByCode } from '../shared/banks';
-import { CUSTOM_JAR_PLAN_ID, findJarPlan } from './constants/jarPlans';
+import { CUSTOM_JAR_PLAN_ID, findJarPlan, type JarPlanDefinition } from './constants/jarPlans';
+import { buildWelcomeSetup } from './utils/simpleMode';
+import { useBankNotices } from './hooks/useBankNotices';
+import { createAccountBooks, type BooksState } from './lib/accountBooks';
+import { browserShelf, createDeviceCopy } from './lib/deviceCopy';
+import { storageApi } from './lib/storageApi';
+import { StorageBanner, StorageSettings } from './components/StorageSettings';
+import { noticeReference } from './utils/bankNotices';
+import { BankNoticeBanner, BankNoticeReview, BankNoticeSetup } from './components/BankNotices';
+import { SimpleOverview } from './components/SimpleOverview';
+import { WelcomeSetup } from './components/WelcomeSetup';
 import { createJarPlanSnapshot, getJarConfigurationSignature, restoreMissingJarPercentages, switchJarPlan } from './utils/jarPlans';
 import { useCharacterProfile } from './hooks/useCharacterProfile';
 import { useAppUpdates } from './hooks/useAppUpdates';
+import type { CategoryFocus, SavedChartViews } from './utils/categoryChartView';
 import { CharacterCompanion } from './components/character/CharacterCompanion';
 
 const AnalyticsCharts = lazy(() => import('./components/AnalyticsCharts').then((module) => ({ default: module.AnalyticsCharts })));
@@ -149,6 +166,11 @@ function migrateMissingDefaultJars(items: Jar[] | undefined, planAware = false) 
 }
 
 export default function App() {
+  return <NavigationHistoryProvider><FinanceApp /></NavigationHistoryProvider>;
+}
+
+function FinanceApp() {
+  const navigation = useNavigationHistory();
   const legalPage =
     window.location.pathname === '/privacy-policy'
       ? 'privacy'
@@ -162,6 +184,10 @@ export default function App() {
   const [logoutWarning, setLogoutWarning] = useState('');
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [retryLoadAttempt, setRetryLoadAttempt] = useState(0);
+  const [storageResult, setStorageResult] = useState<string | null>(null);
+  const [booksState, setBooksState] = useState<BooksState>({ sheet: false, problem: null, conflict: false });
+  // The native app never keeps finances in its WebView, so it has no device copy.
+  const [books] = useState(() => createAccountBooks(dataApi, isNativeApp ? null : createDeviceCopy(browserShelf, storageApi.deviceKey), setBooksState));
   const isInitialLoadRef = useRef<boolean>(true);
   const pendingCommunityHydrationRef = useRef(false);
   const currentUserIdRef = useRef<string | null>(null);
@@ -182,6 +208,7 @@ export default function App() {
   const [jarPlanSnapshots, setJarPlanSnapshots] = useState<JarPlanSnapshot[]>([]);
 
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  const [pendingTransactionDeletion, setPendingTransactionDeletion] = useNavigationState<{ transaction: Transaction; userId: string } | null>('overlay.deleteTransaction', null);
   const [customCategories, setCustomCategories] = useState<TransactionCategory[]>([]);
 
   const [bankAccounts, setBankAccounts] = useState<BankAccount[]>(DEFAULT_BANK_ACCOUNTS);
@@ -190,6 +217,9 @@ export default function App() {
   const [safetyInvestments, setSafetyInvestments] = useState<SafetyInvestment[]>([]);
 
   const [debtItems, setDebtItems] = useState<DebtItem[]>(DEFAULT_DEBT_ITEMS);
+  const [loans, setLoans] = useState<Loan[]>([]);
+  const [transactionSection, setTransactionSection] = useNavigationState<'records' | 'loans'>('navigation.section', 'records', 'page');
+  const [quickLoanDate, setQuickLoanDate] = useNavigationState<string | null>('overlay.quickLoan', null);
 
   const [isAmountsHidden, setIsAmountsHidden] = useState<boolean>(false);
   const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_APP_PREFERENCES);
@@ -198,13 +228,17 @@ export default function App() {
   const [rolloverNotice, setRolloverNotice] = useState<MonthlyCycleSummary | null>(null);
   const [cycleCheckTick, setCycleCheckTick] = useState(0);
   setRuntimePreferences(preferences);
+  const isSimple = preferences.experience === 'simple';
 
   const [characterRefreshKey, setCharacterRefreshKey] = useState(0);
   const characterController = useCharacterProfile(user && !isDataLoading ? user.id : null, characterRefreshKey);
   const characterFinance = { jars, archivedJars, monthlyIncome, transactions, monthlySummaries, activeCycleStart, preferences };
-  const [activeTab, setActiveTab] = useState<'jars' | 'transactions' | 'crypto' | 'analytics' | 'character'>('jars');
-  const [isJarManagementOpen, setIsJarManagementOpen] = useState(false);
-  const [focusedJarId, setFocusedJarId] = useState<string | undefined>();
+  const [activeTab, setActiveTab] = useNavigationState<'jars' | 'transactions' | 'crypto' | 'analytics' | 'character'>('navigation.tab', 'jars', 'page');
+  const [isJarManagementOpen, setIsJarManagementOpen] = useNavigationState('navigation.jars', false, 'page');
+  const [viewedPeriodId] = useNavigationState('dashboard.period', 'CURRENT', 'context');
+  const [focusedJarId, setFocusedJarId] = useNavigationState<string | undefined>('navigation.jarFocus', undefined, 'context');
+  const [categoryFocus, setCategoryFocus] = useNavigationState<CategoryFocus | null>('transactions.category', null, 'context');
+  const [chartViews, setChartViews] = useState<SavedChartViews>({});
   const mobileContentRef = useRef<HTMLElement>(null);
 
   useLayoutEffect(() => {
@@ -216,22 +250,31 @@ export default function App() {
   }, [activeTab, isJarManagementOpen, focusedJarId]);
 
   const selectTab = (tab: typeof activeTab) => {
+    setQuickLoanDate(null);
+    setCategoryFocus(null);
     if (tab === 'jars') { setIsJarManagementOpen(false); setFocusedJarId(undefined); }
     if (isNativeApp && tab === activeTab) mobileContentRef.current?.scrollTo(0, 0);
     setActiveTab(tab);
   };
 
+  // Simple mode has no route to these pages, including through browser history.
+  useEffect(() => {
+    if (isSimple && (activeTab === 'crypto' || activeTab === 'character')) selectTab('jars');
+  }, [isSimple, activeTab]);
+
   // Modals state
-  const [isIncomeModalOpen, setIsIncomeModalOpen] = useState(false);
-  const [isTransactionModalOpen, setIsTransactionModalOpen] = useState(false);
-  const [transactionImportMode, setTransactionImportMode] = useState<'statement' | 'bulk' | null>(null);
-  const [historicalBalanceDate, setHistoricalBalanceDate] = useState<string | null>(null);
-  const [selectedTransactionJarId, setSelectedTransactionJarId] = useState<string | null>(null);
-  const [initialTransactionDate, setInitialTransactionDate] = useState<string | undefined>();
-  const [initialTransactionType, setInitialTransactionType] = useState<'expense' | 'income'>('expense');
-  const [editingTransaction, setEditingTransaction] = useState<Transaction | null>(null);
-  const [isBankAccountsModalOpen, setIsBankAccountsModalOpen] = useState(false);
-  const [isAIAdvisorOpen, setIsAIAdvisorOpen] = useState(false);
+  const [isIncomeModalOpen, setIsIncomeModalOpen] = useNavigationState('overlay.income', false);
+  const [isTransactionModalOpen, setIsTransactionModalOpen] = useNavigationState('overlay.transaction', false);
+  const [transactionImportMode, setTransactionImportMode] = useNavigationState<'statement' | 'bulk' | null>('overlay.import', null);
+  const [historicalBalanceDate, setHistoricalBalanceDate] = useNavigationState<string | null>('overlay.historicalBalance', null);
+  const [selectedTransactionJarId, setSelectedTransactionJarId] = useNavigationState<string | null>('transaction.jar', null, 'context');
+  const [initialTransactionDate, setInitialTransactionDate] = useNavigationState<string | undefined>('transaction.date', undefined, 'context');
+  const [initialTransactionType, setInitialTransactionType] = useNavigationState<'expense' | 'income'>('transaction.type', 'expense', 'context');
+  const [editingTransactionId, setEditingTransactionId] = useNavigationState<string | null>('transaction.editId', null, 'context');
+  const editingTransaction = transactions.find(tx => tx.id === editingTransactionId) || null;
+  const setEditingTransaction = (tx: Transaction | null) => setEditingTransactionId(tx?.id || null);
+  const [isBankAccountsModalOpen, setIsBankAccountsModalOpen] = useNavigationState('overlay.accounts', false);
+  const [isAIAdvisorOpen, setIsAIAdvisorOpen] = useNavigationState('overlay.advisor', false);
   const aiLauncherRef = useRef<HTMLButtonElement>(null);
   const aiPreviousFocusRef = useRef<HTMLElement | null>(null);
   const openAIAdvisor = useCallback(() => {
@@ -247,10 +290,13 @@ export default function App() {
       else aiLauncherRef.current?.focus();
     });
   }, []);
-  const [isDebtModalOpen, setIsDebtModalOpen] = useState(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isJarPlanModalOpen, setIsJarPlanModalOpen] = useState(false);
-  const [isCommunityModalOpen, setIsCommunityModalOpen] = useState(false);
+  const [isStorageOpen, setIsStorageOpen] = useNavigationState('overlay.storage', false);
+  const [bankNoticeView, setBankNoticeView] = useNavigationState<'review' | 'setup' | null>('overlay.bankNotices', null);
+  const bankNotices = useBankNotices(user && loadedUserId === user.id ? user.id : null);
+  const [isDebtModalOpen, setIsDebtModalOpen] = useNavigationState('overlay.debts', false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useNavigationState('overlay.profile', false);
+  const [isJarPlanModalOpen, setIsJarPlanModalOpen] = useNavigationState('overlay.jarPlans', false);
+  const [isCommunityModalOpen, setIsCommunityModalOpen] = useNavigationState('overlay.community', false);
   const [dailyRewardNotice, setDailyRewardNotice] = useState(false);
   const [planChangeNotice, setPlanChangeNotice] = useState<{
     name: string;
@@ -262,6 +308,9 @@ export default function App() {
     if (expectedUserId !== undefined && currentUserIdRef.current !== expectedUserId) return;
     if (nextUser) setLogoutWarning('');
     if (nextUser?.id !== user?.id) {
+      if (user && !nextUser) books.lock(user.id);
+      setBooksState({ sheet: false, problem: null, conflict: false });
+      navigation?.setOwner(nextUser?.id || null);
       refreshResolverRef.current?.reject(new Error('Tài khoản đã thay đổi trong lúc tải dữ liệu.'));
       refreshResolverRef.current = null;
       refreshInProgressRef.current = false;
@@ -281,11 +330,16 @@ export default function App() {
       setActiveJarPlanId(CUSTOM_JAR_PLAN_ID);
       setJarPlanSnapshots([]);
       setTransactions(INITIAL_TRANSACTIONS);
+      setPendingTransactionDeletion(null);
       setCustomCategories([]);
       setBankAccounts(DEFAULT_BANK_ACCOUNTS);
       setCryptoAssets(DEFAULT_CRYPTO_ASSETS);
       setSafetyInvestments([]);
       setDebtItems(DEFAULT_DEBT_ITEMS);
+      setLoans([]);
+      setQuickLoanDate(null);
+      setTransactionSection('records');
+      setChartViews({});
       setIsAmountsHidden(false);
       setPreferences(DEFAULT_APP_PREFERENCES);
       setActiveCycleStart('');
@@ -312,6 +366,7 @@ export default function App() {
     authApi.me()
       .then(({ user: currentUser }) => {
         currentUserIdRef.current = currentUser?.id || null;
+        navigation?.setOwner(currentUser?.id || null);
         setUser(currentUser);
       })
       .catch(() => {
@@ -339,7 +394,7 @@ export default function App() {
       }
       setDataError('');
       try {
-        const { data: serverData } = await dataApi.load(user.id);
+        const { data: serverData } = await books.load(user.id);
         if (cancelled) return;
         if (backgroundRefresh && !serverData) {
           throw new Error('Không tìm thấy dữ liệu đã lưu trên server. Dữ liệu hiện tại được giữ nguyên.');
@@ -360,6 +415,7 @@ export default function App() {
           cryptoAssets: DEFAULT_CRYPTO_ASSETS,
           safetyInvestments: [],
           debtItems: DEFAULT_DEBT_ITEMS,
+          loans: [],
           isAmountsHidden: false,
           preferences: DEFAULT_APP_PREFERENCES,
           activeCycleStart: '',
@@ -440,6 +496,7 @@ export default function App() {
         setBankAccounts(normalizedBankAccounts);
         if (data.cryptoAssets) setCryptoAssets(data.cryptoAssets);
         if (data.safetyInvestments) setSafetyInvestments(data.safetyInvestments);
+        setLoans(data.loans || []);
         const debtMigration = data.debtItems
           ? migrateLegacyDebtFees(data.debtItems)
           : { migratedItems: undefined, changed: false };
@@ -476,14 +533,9 @@ export default function App() {
           spendingNormalizationChanged ||
           percentageRepair.changed
         ) {
-          await dataApi.save(user.id, normalizedData);
+          await books.save(user.id, normalizedData);
           if (cancelled) return;
           if (canImportLegacyData) markLegacyImport(user.id);
-        }
-        if (!serverData && (
-          !canImportLegacyData || !Array.isArray(data.jars) || data.jars.length === 0
-        )) {
-          setIsJarPlanModalOpen(true);
         }
         isInitialLoadRef.current = false;
         pendingCommunityHydrationRef.current = false;
@@ -506,14 +558,38 @@ export default function App() {
     return () => { cancelled = true; };
   }, [user?.id, retryLoadAttempt]);
 
-  // Persist account changes to PostgreSQL (debounced).
+  // Google returns here after the owner answered its permission page.
+  useEffect(() => {
+    const address = new URL(window.location.href), result = address.searchParams.get('storage');
+    if (!result) return;
+    address.searchParams.delete('storage');
+    window.history.replaceState(window.history.state, '', address);
+    setStorageResult(result);
+  }, []);
+  useEffect(() => { if (storageResult && user && !isDataLoading) setIsStorageOpen(true); }, [storageResult, user?.id, isDataLoading]);
+
+  // Entries kept on this device are sent again once the sheet answers.
+  const retryBooks = () => {
+    const ownerId = currentUserIdRef.current;
+    if (!ownerId) return;
+    const attempt = saveQueueRef.current.then(() => currentUserIdRef.current === ownerId ? books.retry(ownerId) : undefined);
+    saveQueueRef.current = attempt.catch((error) => { if (currentUserIdRef.current === ownerId) setDataError(error.message); });
+  };
+  useEffect(() => {
+    if (booksState.problem !== 'SHEET_UNAVAILABLE' || loadedUserId === null) return;
+    const timer = window.setInterval(retryBooks, 60_000);
+    window.addEventListener('online', retryBooks);
+    return () => { window.clearInterval(timer); window.removeEventListener('online', retryBooks); };
+  }, [booksState.problem, loadedUserId]);
+
+  // Persist account changes (debounced).
   const queueDataSave = (ownerId: string, data: Parameters<typeof dataApi.save>[1]) => {
     if (pendingCommunityHydrationRef.current) return Promise.reject(new Error('Tải lại dữ liệu trước khi lưu.'));
     const operation = saveQueueRef.current
       .catch(() => undefined)
       .then(() => {
         if (pendingCommunityHydrationRef.current) throw new Error('Tải lại dữ liệu trước khi lưu.');
-        return currentUserIdRef.current === ownerId ? dataApi.save(ownerId, data).then((result) => {
+        return currentUserIdRef.current === ownerId ? books.save(ownerId, data).then((result) => {
         if (currentUserIdRef.current === ownerId) {
           setCharacterRefreshKey((current) => current + 1);
           if (result.dailyRewardGranted === true) setDailyRewardNotice(true);
@@ -558,7 +634,7 @@ export default function App() {
       if (shouldSaveBeforeLoad && !pendingCommunityHydrationRef.current) {
         await queueDataSave(user.id, {
           monthlyIncome, jars, archivedJars, activeJarPlanId, jarPlanSnapshots,
-          transactions, bankAccounts, cryptoAssets, safetyInvestments, debtItems,
+          transactions, bankAccounts, cryptoAssets, safetyInvestments, debtItems, loans,
           isAmountsHidden, preferences, activeCycleStart, monthlySummaries, customCategories,
         });
       }
@@ -589,7 +665,7 @@ export default function App() {
     try {
       await queueDataSave(ownerId, {
         monthlyIncome, jars, archivedJars, activeJarPlanId, jarPlanSnapshots,
-        transactions, bankAccounts, cryptoAssets, safetyInvestments, debtItems,
+        transactions, bankAccounts, cryptoAssets, safetyInvestments, debtItems, loans,
         isAmountsHidden, preferences, activeCycleStart, monthlySummaries, customCategories,
       });
       if (currentUserIdRef.current !== ownerId) throw new Error('ACCOUNT_CHANGED');
@@ -633,6 +709,7 @@ export default function App() {
         cryptoAssets,
         safetyInvestments,
         debtItems,
+        loans,
         isAmountsHidden,
         preferences,
         activeCycleStart,
@@ -657,6 +734,7 @@ export default function App() {
     cryptoAssets,
     safetyInvestments,
     debtItems,
+    loans,
     isAmountsHidden,
     preferences,
     activeCycleStart,
@@ -844,6 +922,18 @@ export default function App() {
     return <div className="min-h-screen bg-[#09090b] text-zinc-300 flex items-center justify-center">Đang tải dữ liệu tài khoản...</div>;
   }
 
+  const storageSettings = isStorageOpen && <StorageSettings key={user.id} language={preferences.language} native={isNativeApp} result={storageResult} conflict={booksState.conflict}
+    getCopy={() => books.copy(user.id)} getUnsynced={() => books.unsynced(user.id)} onDropUnsynced={() => books.dropUnsynced(user.id)}
+    onBeforeConnect={refreshAccountData}
+    onSwitched={async () => { await books.discard(user.id); setStorageResult(null); setIsStorageOpen(false); setRetryLoadAttempt((value) => value + 1); }}
+    onClose={() => { setStorageResult(null); setIsStorageOpen(false); }}/>;
+
+  const unsentEntries = {
+    check: async () => { await saveQueueRef.current; return books.unsent(user.id); },
+    send: async () => { await saveQueueRef.current; await books.retry(user.id); },
+    drop: () => books.erase(user.id),
+  };
+
   if (loadedUserId !== user.id) {
     return (
       <div className="min-h-screen bg-[#09090b] p-4 text-zinc-100 flex items-center justify-center">
@@ -854,8 +944,10 @@ export default function App() {
             <button type="button" onClick={() => setRetryLoadAttempt((value) => value + 1)} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white">Thử lại</button>
             <button type="button" onClick={() => setIsAuthModalOpen(true)} className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-bold">Tài khoản</button>
           </div>
+          {booksState.sheet && <button type="button" onClick={() => setIsStorageOpen(true)} className="min-h-11 rounded-xl border border-zinc-700 px-4 text-sm font-bold">Nơi lưu dữ liệu</button>}
         </div>
-        <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} user={user} onAuthChanged={handleAuthChanged} onLogoutWarning={setLogoutWarning} />
+        {storageSettings}
+        <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} user={user} onAuthChanged={handleAuthChanged} onLogoutWarning={setLogoutWarning} unsentEntries={unsentEntries} />
       </div>
     );
   }
@@ -903,7 +995,7 @@ export default function App() {
     const nextAccounts = allocation?.bankAccounts ?? bankAccounts;
     await queueDataSave(ownerId, { monthlyIncome: nextIncome, jars: nextJars, archivedJars,
       activeJarPlanId: nextActiveJarPlanId, jarPlanSnapshots, transactions: nextTransactions,
-      bankAccounts: nextAccounts, cryptoAssets, safetyInvestments, debtItems, isAmountsHidden,
+      bankAccounts: nextAccounts, cryptoAssets, safetyInvestments, debtItems, loans, isAmountsHidden,
       preferences, activeCycleStart, monthlySummaries, customCategories });
     if (currentUserIdRef.current !== ownerId) return;
     setActiveJarPlanId(nextActiveJarPlanId);
@@ -947,6 +1039,7 @@ export default function App() {
       cryptoAssets,
       safetyInvestments,
       debtItems,
+      loans,
       isAmountsHidden,
       preferences,
       activeCycleStart,
@@ -1037,6 +1130,11 @@ export default function App() {
     };
     const validateNextTransaction = (transaction: Transaction) => {
       if (transaction.date > todayKey) return 'Ngày giao dịch không được nằm trong tương lai.';
+      if (transaction.loanId) {
+        if (transaction.bankAccountId && !bankAccounts.some(account => account.id === transaction.bankAccountId)) return 'Tài khoản cho vay không hợp lệ.';
+        if (!transaction.jarId) return '';
+        return (isCurrent(transaction) ? activeJarIds : historicalIds(transaction)).has(transaction.jarId) ? '' : 'Hũ chưa có dữ liệu cho ngày giải ngân; hãy đối soát chu kỳ trước.';
+      }
       if (transaction.bankAccountId !== undefined) {
         if (transaction.type === 'transfer' || !parseLocalDate(transaction.date) ||
           !bankAccounts.some((account) => account.id === transaction.bankAccountId) ||
@@ -1068,6 +1166,7 @@ export default function App() {
       return '';
     };
     const canMutateExisting = (transaction: Transaction) => {
+      if (transaction.loanId) return !transaction.jarId || (isCurrent(transaction) ? activeJarIds : historicalIds(transaction)).has(transaction.jarId);
       if (isBankOnlyTransaction(transaction)) return bankAccounts.some((account) => account.id === transaction.bankAccountId)
         && (isCurrent(transaction) || isHistorical(transaction));
       if (archivedJars.some((jar) => (
@@ -1119,16 +1218,21 @@ export default function App() {
     let nextSummaries = monthlySummaries;
     const historicalChanges = new Map<string, HistoricalCycleChange>();
     const recordHistoricalChange = (item: Transaction | null, sign: 1 | -1) => {
-      if (!item || !isHistorical(item) || isBankOnlyTransaction(item)) return;
+      if (!item || !isHistorical(item) || isBankOnlyTransaction(item) || (item.loanId && !item.jarId)) return;
       const date = parseLocalDate(item.date)!;
       const key = toLocalDateKey(getFinancialCycleStart(date, preferences.monthlyResetDay));
       const entry = historicalChanges.get(key) || { jarIds: new Set<string>(),
         expenseByJarDelta: {} as Record<string, number>, transactionCountDelta: 0 };
       if (item.type === 'expense') entry.jarIds.add(item.jarId);
+      if (item.loanComponent === 'disbursement' && item.jarId) entry.jarIds.add(item.jarId);
       item.allocations?.forEach((allocation) => entry.jarIds.add(allocation.jarId));
       entry.transactionCountDelta = (entry.transactionCountDelta || 0) + sign;
       if (item.type === 'expense') {
         entry.expenseByJarDelta![item.jarId] = (entry.expenseByJarDelta![item.jarId] || 0) + sign * item.amount;
+      }
+      if (item.loanComponent === 'disbursement' && item.jarId) {
+        entry.loanByJarDelta ||= {};
+        entry.loanByJarDelta[item.jarId] = (entry.loanByJarDelta[item.jarId] || 0) + sign * item.amount;
       }
       historicalChanges.set(key, entry);
     };
@@ -1244,6 +1348,11 @@ export default function App() {
       setDataError('Không tìm thấy giao dịch cần chỉnh sửa.');
       return false;
     }
+    if (previousTransaction.loanId) { setTransactionSection('loans'); selectTab('transactions'); setDataError(preferences.language === 'en' ? 'Edit this entry in Lending history.' : 'Hãy sửa phát sinh này trong lịch sử Cho vay.'); return false; }
+    if (previousTransaction.cryptoAssetId) {
+      setDataError('Hãy sửa lần mua trong Đầu tư → Lịch sử mua để giữ đồng bộ coin và khoản chi.');
+      return false;
+    }
     if (previousTransaction.salaryCycleStart) {
       setDataError('Hãy điều chỉnh lương tại Cập nhật thu để giữ đồng bộ các tài khoản.');
       return false;
@@ -1254,11 +1363,27 @@ export default function App() {
   const handleDeleteTransaction = (id: string) => {
     const transaction = transactions.find((item) => item.id === id);
     if (!transaction) return;
+    if (transaction.loanId) { setTransactionSection('loans'); selectTab('transactions'); setDataError(preferences.language === 'en' ? 'Delete this entry in Lending history.' : 'Hãy xóa phát sinh này trong lịch sử Cho vay.'); return; }
+    if (transaction.cryptoAssetId) {
+      setDataError('Hãy xóa lần mua trong Đầu tư → Lịch sử mua để hoàn lại đúng khoản chi và số lượng coin.');
+      return;
+    }
     if (transaction.salaryCycleStart) {
       setDataError('Giao dịch thuộc lần phân bổ lương. Hãy điều chỉnh tại Cập nhật thu để giữ đồng bộ các tài khoản.');
       return;
     }
-    commitTransactionChange(transaction, null);
+    setPendingTransactionDeletion({ transaction: structuredClone(transaction), userId: user.id });
+  };
+
+  const confirmDeleteTransaction = (): string | null => {
+    const t = (vi: string, en: string) => preferences.language === 'en' ? en : vi;
+    if (!pendingTransactionDeletion || pendingTransactionDeletion.userId !== user.id) return t('Tài khoản đã thay đổi. Vui lòng mở lại giao dịch.', 'The account changed. Reopen the transaction.');
+    const current = transactions.find(item => item.id === pendingTransactionDeletion.transaction.id);
+    if (!current || JSON.stringify(current) !== JSON.stringify(pendingTransactionDeletion.transaction)) {
+      return t('Giao dịch đã thay đổi hoặc đã bị xóa. Hãy hủy và kiểm tra lại trước khi xóa.', 'This transaction changed or was already deleted. Cancel and review it before deleting.');
+    }
+    if (current.loanId || current.cryptoAssetId || current.salaryCycleStart) return t('Giao dịch được liên kết với chức năng khác. Hãy quản lý ở mục tương ứng.', 'This transaction belongs to another feature. Manage it in its corresponding section.');
+    return commitTransactionChange(current, null) ? null : t('Không thể xóa giao dịch. Hãy kiểm tra số dư và dữ liệu chu kỳ rồi thử lại.', 'Could not delete this transaction. Check the balances and cycle data, then retry.');
   };
 
   const handleSaveHistoricalOpening = (date: string, jarId: string, amount: number): string | null => {
@@ -1281,27 +1406,63 @@ export default function App() {
   };
 
   const handleAddCryptoAsset = (newAssetData: Omit<CryptoAsset, 'id'>) => {
-    const newAsset: CryptoAsset = {
-      ...newAssetData,
-      id: `crypto-${Date.now()}`,
-    };
-    setCryptoAssets((prev) => [newAsset, ...prev]);
+    try {
+      const newAsset: CryptoAsset = { ...newAssetData, id: `crypto-${crypto.randomUUID()}` };
+      const purchase = createCryptoPurchaseTransaction(newAsset, jars, bankAccounts);
+      if (purchase && !commitTransactionChange(null, purchase)) return 'Không thể ghi khoản chi. Hãy kiểm tra hũ và dữ liệu của ngày mua.';
+      newAsset.purchaseTransactionId = purchase?.id;
+      setCryptoAssets(prev => [newAsset, ...prev]);
+    } catch (error) { return error instanceof Error ? error.message : 'Không thể ghi nhận lần mua coin.'; }
+  };
+
+  const handleChangeLoan = (next: Loan | null, id: string): string | null => {
+    try {
+      const result = replaceLoan(loans, transactions, next, id, [...jars, ...archivedJars], bankAccounts);
+      const nextById = new Map(result.transactions.map(tx => [tx.id, tx]));
+      const previousIds = new Set(transactions.map(tx => tx.id));
+      const changes: { previous: Transaction | null; next: Transaction | null }[] = transactions
+        .filter(tx => JSON.stringify(tx) !== JSON.stringify(nextById.get(tx.id)))
+        .map(tx => ({ previous: tx, next: nextById.get(tx.id) || null }));
+      result.transactions.filter(tx => !previousIds.has(tx.id)).forEach(tx => changes.push({ previous: null, next: tx }));
+      if (changes.length && !commitTransactionChanges(changes)) return preferences.language === 'en' ? 'Cannot update this loan. Check the account and historical jar snapshots.' : 'Không thể cập nhật khoản vay. Hãy kiểm tra tài khoản và dữ liệu hũ của chu kỳ cũ.';
+      setLoans(result.loans);
+      return null;
+    } catch (error) { return error instanceof Error ? error.message : 'Không thể cập nhật khoản cho vay.'; }
   };
 
   const handleUpdateCryptoAsset = (updatedAsset: CryptoAsset) => {
-    setCryptoAssets((prev) =>
-      prev.map((a) => (a.id === updatedAsset.id ? updatedAsset : a))
-    );
+    const previous = cryptoAssets.find(item => item.id === updatedAsset.id);
+    if (!previous) return 'Không tìm thấy lần mua coin.';
+    try {
+      if (previous.purchaseCostVND !== undefined) {
+        const oldTx = previous.purchaseTransactionId ? transactions.find(item => item.id === previous.purchaseTransactionId) : null;
+        if (previous.purchaseTransactionId && !oldTx) return 'Thiếu giao dịch chi của lần mua này. Vui lòng tải lại dữ liệu.';
+        const nextTx = createCryptoPurchaseTransaction(updatedAsset, jars, bankAccounts);
+        if (oldTx && !nextTx) return 'Không thể đổi lần mua đã ghi chi thành airdrop. Hãy xóa lần mua trước khi ghi lại.';
+        if ((oldTx || nextTx) && !commitTransactionChange(oldTx || null, nextTx)) return 'Không thể cập nhật khoản chi của lần mua. Hãy kiểm tra hũ và chu kỳ.';
+        updatedAsset = { ...updatedAsset, purchaseTransactionId: nextTx?.id };
+      } else {
+        // Legacy holdings may already have a manually recorded expense. Never charge them retroactively.
+        updatedAsset = { ...updatedAsset, purchaseCostVND: previous.purchaseCostVND, purchaseTransactionId: undefined, fundingBankAccountId: undefined };
+      }
+      setCryptoAssets(prev => prev.map(a => a.id === updatedAsset.id ? updatedAsset : a));
+    } catch (error) { return error instanceof Error ? error.message : 'Không thể sửa lần mua coin.'; }
   };
 
   const handleDeleteCryptoAsset = (id: string) => {
+    const asset = cryptoAssets.find(item => item.id === id);
+    if (!asset) return 'Không tìm thấy lần mua coin.';
+    if (asset.purchaseTransactionId) {
+      const tx = transactions.find(item => item.id === asset.purchaseTransactionId);
+      if (!tx || !commitTransactionChange(tx, null)) return 'Không thể xóa khoản chi liên kết; lần mua được giữ nguyên.';
+    }
     setCryptoAssets((prev) => prev.filter((a) => a.id !== id));
   };
 
   const handleAddSafetyInvestment = (investment: Omit<SafetyInvestment, 'id'>) => {
     setSafetyInvestments((current) => [
       ...current,
-      { ...investment, id: `safe-investment-${Date.now()}` },
+      { ...investment, id: `safe-investment-${crypto.randomUUID()}` },
     ]);
   };
 
@@ -1365,6 +1526,7 @@ export default function App() {
         cryptoAssets,
         safetyInvestments,
         debtItems,
+        loans,
         isAmountsHidden,
         preferences,
         activeCycleStart,
@@ -1416,6 +1578,32 @@ export default function App() {
     setPreferences(nextPreferences);
   };
 
+  // An account that has never held any finances is asked three questions once.
+  const needsWelcome = loadedUserId === user.id && preferences.experience === undefined && monthlyIncome === 0 &&
+    transactions.length === 0 && bankAccounts.length === 0 && monthlySummaries.length === 0 &&
+    cryptoAssets.length === 0 && safetyInvestments.length === 0 && debtItems.length === 0 && loans.length === 0;
+  const finishWelcome = ({ income, resetDay, plan }: { income: number; resetDay: number; plan: JarPlanDefinition }) => {
+    const setup = buildWelcomeSetup({ jars, archivedJars, plan, income, resetDay });
+    setMonthlyIncome(income);
+    setJars(setup.jars);
+    setArchivedJars(setup.archivedJars);
+    setActiveJarPlanId(plan.id);
+    setActiveCycleStart(setup.activeCycleStart);
+    setPreferences({ ...preferences, monthlyResetDay: resetDay, experience: 'simple' });
+  };
+
+  const addFromOverview = (date: string, type: 'income' | 'expense') => { setSelectedTransactionJarId(null); setInitialTransactionDate(date); setInitialTransactionType(type); setEditingTransaction(null); setIsTransactionModalOpen(true); };
+  const editFromOverview = (transaction: Transaction) => { if (transaction.loanId) { setTransactionSection('loans'); selectTab('transactions'); return; } if (transaction.salaryCycleStart) { if (transaction.salaryCycleStart !== activeCycleStart) { setDataError('Lương thuộc chu kỳ cũ được giữ nguyên; không thể sửa bằng phân bổ chu kỳ hiện tại.'); return; } setIsIncomeModalOpen(true); return; } setSelectedTransactionJarId(transaction.jarId); setInitialTransactionDate(transaction.date); setEditingTransaction(transaction); setIsTransactionModalOpen(true); };
+
+  // Saved entries disappear at once; the server confirms them from the saved data.
+  const recordedReferences = new Set(transactions.map((item) => item.bankTransactionId));
+  const waitingNotices = bankNotices.notices.filter((notice) => !recordedReferences.has(noticeReference(notice.id)));
+  const jarsForDate = (date: string) => {
+    if (date >= toLocalDateKey(getFinancialCycleStart(new Date(), preferences.monthlyResetDay))) return jars;
+    const ids = getBackdatableJarIds(getHistoricalSummaryForDate(monthlySummaries, date, preferences.monthlyResetDay));
+    return jars.filter((jar) => ids.has(jar.id));
+  };
+
   const jarRegistry = [...jars, ...archivedJars];
   const appFooter = (
     <footer data-no-translate="true" className="bg-[#09090b] text-zinc-500 py-6 text-center text-xs border-t border-zinc-800/80 mt-12">
@@ -1433,6 +1621,7 @@ export default function App() {
     <div className={`${isNativeApp ? 'mobile-app-shell' : 'min-h-screen'} bg-[#09090b] text-zinc-100 font-sans antialiased flex flex-col`}>
       <TranslationLayer language={preferences.language} currency={preferences.currency} />
       {dataError && <div className="bg-rose-950 text-rose-200 text-xs text-center p-2">{dataError}</div>}
+      <StorageBanner state={booksState} language={preferences.language} onRetry={retryBooks} onOpen={() => setIsStorageOpen(true)}/>
       {updatePending && <div role="status" className="bg-indigo-100 text-indigo-950 dark:bg-indigo-950 dark:text-indigo-100 text-xs text-center p-2">
         {preferences.language === 'en'
           ? 'An update is available. Finish and close open forms; the app will refresh after saving your changes.'
@@ -1448,11 +1637,13 @@ export default function App() {
         onPreferencesChange={handlePreferencesChange}
         isAmountsHidden={isAmountsHidden}
         onToggleHideAmounts={() => setIsAmountsHidden(value => !value)}
+        onOpenBankNotices={() => setBankNoticeView('setup')}
+        onOpenStorage={() => setIsStorageOpen(true)}
       />
 
       {/* Main Container */}
       <main ref={mobileContentRef} className={`${isNativeApp ? 'mobile-app-content ' : ''}${isRefreshingData ? 'pointer-events-none ' : ''}relative mx-auto w-full max-w-7xl flex-1 px-2 pb-20 pt-3 sm:px-6 sm:pb-24 sm:pt-6 lg:px-8`}>
-        {dailyRewardNotice && <Toast noTranslate onDismiss={() => setDailyRewardNotice(false)} closeLabel={preferences.language === 'en' ? 'Dismiss reward notification' : 'Đóng thông báo điểm thưởng'}>{preferences.language === 'en' ? '+20 draw points for logging an expense today!' : '+20 điểm quay thưởng vì đã ghi chi tiêu hôm nay!'}</Toast>}
+        {!isSimple && dailyRewardNotice && <Toast noTranslate onDismiss={() => setDailyRewardNotice(false)} closeLabel={preferences.language === 'en' ? 'Dismiss reward notification' : 'Đóng thông báo điểm thưởng'}>{preferences.language === 'en' ? '+20 draw points for logging an expense today!' : '+20 điểm quay thưởng vì đã ghi chi tiêu hôm nay!'}</Toast>}
         {rolloverNotice && (
           <Toast eventKey={rolloverNotice} onDismiss={() => setRolloverNotice(null)} closeLabel="Đóng thông báo reset">
             <div className="min-w-0 flex-1">
@@ -1482,7 +1673,7 @@ export default function App() {
           </Toast>
         )}
         {/* Budget Alerts Banner */}
-        {activeTab !== 'character' && (activeTab !== 'jars' || isJarManagementOpen) && <BudgetAlertsBanner
+        {activeTab !== 'character' && (activeTab !== 'jars' || isJarManagementOpen && viewedPeriodId === 'CURRENT') && <BudgetAlertsBanner
           jars={jars}
           onOpenAIAdvisor={openAIAdvisor}
           onOpenTransactionModal={(jarId) => {
@@ -1495,23 +1686,40 @@ export default function App() {
           isAmountsHidden={isAmountsHidden}
         />}
 
+        {(activeTab === 'transactions' || activeTab === 'jars' && !isJarManagementOpen) && <BankNoticeBanner count={waitingNotices.length} language={preferences.language} onOpen={() => setBankNoticeView('review')}/>}
         {/* Tab Contents */}
         {activeTab === 'character' && <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">{preferences.language === 'en' ? 'Opening character profile…' : 'Đang mở hồ sơ nhân vật…'}</p>}>
           <CharacterProfile controller={characterController} finance={characterFinance} language={preferences.language}
             onBack={() => selectTab('jars')} onAccount={() => setIsAuthModalOpen(true)}/>
         </Suspense>}
         {activeTab === 'jars' && !isJarManagementOpen && <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">{preferences.language === 'en' ? 'Loading overview…' : 'Đang tải tổng quan…'}</p>}>
-          <OverviewDashboard key={user.id} jars={jars} jarRegistry={jarRegistry} transactions={transactions} bankAccounts={bankAccounts}
+          {isSimple ? <SimpleOverview jars={jars} transactions={transactions} bankAccounts={bankAccounts} customCategories={customCategories}
+            resetDay={preferences.monthlyResetDay} isAmountsHidden={isAmountsHidden} onAddTransaction={addFromOverview} onEditTransaction={editFromOverview}
+            onManageJars={jarId => { setFocusedJarId(jarId); setIsJarManagementOpen(true); }} onManageAccounts={() => setIsBankAccountsModalOpen(true)}
+            onSetIncome={() => setIsIncomeModalOpen(true)} onViewTransactions={() => selectTab('transactions')}
+            onShowFull={() => handlePreferencesChange({ ...preferences, experience: 'full' })}/> : <>
+          {preferences.experience === undefined && <section data-no-translate="true" aria-label={preferences.language === 'en' ? 'New in 2.0' : 'Mới trong bản 2.0'} className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-500/40 bg-indigo-500/10 p-4">
+            <p className="min-w-60 flex-1 text-sm leading-relaxed text-zinc-200"><strong className="text-white">{preferences.language === 'en' ? 'New in 2.0: Simple mode.' : 'Mới trong bản 2.0: chế độ Đơn giản.'}</strong>{' '}
+              {preferences.language === 'en' ? 'One screen shows what you can still spend. Your data stays the same and you can switch back in Settings.' : 'Một màn hình cho biết còn tiêu được bao nhiêu. Dữ liệu giữ nguyên, đổi lại được trong Cài đặt.'}</p>
+            <button type="button" onClick={() => handlePreferencesChange({ ...preferences, experience: 'simple' })} className="min-h-11 cursor-pointer rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">{preferences.language === 'en' ? 'Try it' : 'Dùng thử'}</button>
+            <button type="button" onClick={() => handlePreferencesChange({ ...preferences, experience: 'full' })} className="min-h-11 cursor-pointer rounded-xl px-3 text-sm font-bold text-zinc-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{preferences.language === 'en' ? 'Keep the full layout' : 'Giữ bản đầy đủ'}</button>
+          </section>}
+          <OverviewDashboard key={user.id} jars={jars} jarRegistry={jarRegistry} transactions={transactions} bankAccounts={bankAccounts} safetyInvestments={safetyInvestments}
             summaries={monthlySummaries} monthlyIncome={monthlyIncome} resetDay={preferences.monthlyResetDay} customCategories={customCategories} isAmountsHidden={isAmountsHidden}
             onManageJars={jarId => { setFocusedJarId(jarId); setIsJarManagementOpen(true); }}
             onManageAccounts={() => setIsBankAccountsModalOpen(true)}
-            onAddTransaction={(date, type) => { setSelectedTransactionJarId(null); setInitialTransactionDate(date); setInitialTransactionType(type); setEditingTransaction(null); setIsTransactionModalOpen(true); }}
-            onEditTransaction={transaction => { if (transaction.salaryCycleStart) { if (transaction.salaryCycleStart !== activeCycleStart) { setDataError('Lương thuộc chu kỳ cũ được giữ nguyên; không thể sửa bằng phân bổ chu kỳ hiện tại.'); return; } setIsIncomeModalOpen(true); return; } setSelectedTransactionJarId(transaction.jarId); setInitialTransactionDate(transaction.date); setEditingTransaction(transaction); setIsTransactionModalOpen(true); }}/>
+            onRecordLoan={date => setQuickLoanDate(date)}
+            onAddTransaction={addFromOverview}
+            onEditTransaction={editFromOverview}/></>}
+          {quickLoanDate !== null && <LendingPanel loans={loans} transactions={transactions} jars={jars} bankAccounts={bankAccounts} hidden={isAmountsHidden} onChange={handleChangeLoan} quickEntryDate={quickLoanDate} onQuickEntryClose={() => setQuickLoanDate(null)}/>}
         </Suspense>}
         {activeTab === 'jars' && isJarManagementOpen && (
-          <><div data-no-translate="true" className="mb-4 flex items-center justify-between gap-3"><h1 className="text-lg font-black text-white">{preferences.language === 'en' ? 'Manage financial jars' : 'Quản lý hũ tài chính'}</h1><button type="button" onClick={() => { setIsJarManagementOpen(false); setFocusedJarId(undefined); }} className="min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{preferences.language === 'en' ? 'Back to overview' : 'Về tổng quan'}</button></div>
-          <CharacterCompanion profile={characterController.profile} finance={characterFinance} language={preferences.language} onOpen={() => selectTab('character')}/>
-          <JarManagement
+          <><div data-no-translate="true" className="mb-4 flex items-center justify-between gap-3"><h1 className="text-lg font-black text-white">{preferences.language === 'en' ? 'Manage financial jars' : 'Quản lý hũ tài chính'}</h1><button type="button" onClick={() => { if (navigation?.back()) navigation.set('dashboard.period', viewedPeriodId); /* Keep the cycle chosen here. */ else { setIsJarManagementOpen(false); setFocusedJarId(undefined); } }} className="min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{preferences.language === 'en' ? 'Back to overview' : 'Về tổng quan'}</button></div>
+          {!isSimple && <CharacterCompanion profile={characterController.profile} finance={characterFinance} language={preferences.language} onOpen={() => selectTab('character')}/>}
+          <JarCycleView key={user.id} jars={jars} jarRegistry={jarRegistry} transactions={transactions} summaries={monthlySummaries}
+            monthlyIncome={monthlyIncome} resetDay={preferences.monthlyResetDay} isAmountsHidden={isAmountsHidden}><JarManagement
+            safetyInvestments={safetyInvestments}
+            onUpdateSafetyInvestment={handleUpdateSafetyInvestment}
             transactions={transactions}
             jars={jars}
             bankAccounts={bankAccounts}
@@ -1529,16 +1737,22 @@ export default function App() {
             isAmountsHidden={isAmountsHidden}
             onToggleHideAmounts={() => setIsAmountsHidden((prev) => !prev)}
             onOpenJarPlanSelector={() => setIsJarPlanModalOpen(true)}
-          /></>
+          /></JarCycleView></>
         )}
 
         {activeTab === 'transactions' && (
-          <TransactionList
+          <>{(!isSimple || transactionSection === 'loans') && <nav data-no-translate="true" aria-label={preferences.language === 'en' ? 'Transaction sections' : 'Mục giao dịch'} className="mb-4 flex gap-2">
+            {(['records', 'loans'] as const).map(section => <button key={section} type="button" aria-pressed={transactionSection === section} onClick={() => setTransactionSection(section)} className={'min-h-11 cursor-pointer rounded-xl border px-4 text-sm font-bold ' + (transactionSection === section ? 'border-indigo-500 bg-indigo-500/15 text-indigo-300' : 'border-zinc-700 text-zinc-400 hover:bg-zinc-800')}>{section === 'records' ? (preferences.language === 'en' ? 'Income / expenses' : 'Thu / chi') : (preferences.language === 'en' ? 'Lending' : 'Công nợ · Cho vay')}</button>)}
+          </nav>}{transactionSection === 'loans' ? <LendingPanel loans={loans} transactions={transactions} jars={jars} bankAccounts={bankAccounts} hidden={isAmountsHidden} onChange={handleChangeLoan}/> : <TransactionList
+            categoryFocus={categoryFocus}
+            onClearCategoryFocus={() => setCategoryFocus(null)}
+            onBackToAnalytics={() => selectTab('analytics')}
             transactions={transactions}
             jars={[...jars, ...archivedJars]}
             customCategories={customCategories}
             onDeleteTransaction={handleDeleteTransaction}
             onEditTransaction={(transaction) => {
+              if (transaction.loanId) { setTransactionSection('loans'); return; }
               if (transaction.salaryCycleStart) {
                 if (transaction.salaryCycleStart !== activeCycleStart) { setDataError('Lương thuộc chu kỳ cũ được giữ nguyên; không thể sửa bằng phân bổ chu kỳ hiện tại.'); return; }
                 setIsIncomeModalOpen(true); return;
@@ -1565,12 +1779,13 @@ export default function App() {
             monthlySummaries={monthlySummaries}
             resetDay={preferences.monthlyResetDay}
             activeJarIds={jars.map((jar) => jar.id)}
-          />
+          />}</>
         )}
 
         {activeTab === 'crypto' && (
           <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">Đang tải đầu tư...</p>}>
           <InvestmentDashboard
+            bankAccounts={bankAccounts}
             cryptoAssets={cryptoAssets}
             onAddCryptoAsset={handleAddCryptoAsset}
             onUpdateCryptoAsset={handleUpdateCryptoAsset}
@@ -1588,7 +1803,7 @@ export default function App() {
 
         {activeTab === 'analytics' && (
           <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">Đang tải thống kê...</p>}>
-          {user && <div className="character-feature mb-4 flex justify-end" data-no-translate="true">
+          {user && !isSimple && <div className="character-feature mb-4 flex justify-end" data-no-translate="true">
             <button type="button" className="character-button" aria-controls="character-leaderboard-title" onClick={() => {
               const heading = document.getElementById('character-leaderboard-title');
               heading?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -1596,11 +1811,13 @@ export default function App() {
             }}>{preferences.language === 'en' ? 'View character leaderboard' : 'Xem bảng xếp hạng nhân vật'}</button>
           </div>}
           <AnalyticsCharts
+            chartViews={chartViews}
+            onChangeChartViews={setChartViews}
+            onViewCategory={(focus) => { selectTab('transactions'); setTransactionSection('records'); setCategoryFocus(focus); }}
             jars={jars}
             jarRegistry={jarRegistry}
             transactions={transactions}
             customCategories={customCategories}
-            bankAccounts={bankAccounts}
             monthlyIncome={monthlyIncome}
             isAmountsHidden={isAmountsHidden}
             monthlySummaries={monthlySummaries}
@@ -1613,7 +1830,7 @@ export default function App() {
                 : summary)
             )}
           />
-          {user && <CharacterLeaderboard language={preferences.language} optIn={characterController.profile?.optIn ?? null} ownerId={user.id}
+          {user && !isSimple && <CharacterLeaderboard language={preferences.language} optIn={characterController.profile?.optIn ?? null} ownerId={user.id}
             refreshKey={characterRefreshKey} onOpenProfile={() => selectTab('character')}/>}
           </Suspense>
         )}
@@ -1626,7 +1843,10 @@ export default function App() {
         onRefresh={refreshAccountData}
       />}
 
-      {!isAIAdvisorOpen && <button
+      {isSimple && (activeTab !== 'jars' || isJarManagementOpen) && <button type="button" onClick={() => addFromOverview(toLocalDateKey(new Date()), 'expense')}
+        aria-label={preferences.language === 'en' ? 'Record an expense' : 'Ghi một khoản chi'}
+        className={`${isNativeApp ? 'mobile-ai-launcher ' : ''}fixed bottom-4 right-4 z-40 inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-indigo-600 text-white shadow-xl transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 sm:bottom-6 sm:right-6`}><Plus className="h-7 w-7" aria-hidden="true"/></button>}
+      {!isSimple && !isAIAdvisorOpen && <button
         ref={aiLauncherRef}
         type="button"
         onClick={openAIAdvisor}
@@ -1690,8 +1910,20 @@ export default function App() {
         isAmountsHidden={isAmountsHidden}
       />
 
+      {storageSettings}
+      {bankNoticeView === 'review' && <BankNoticeReview notices={waitingNotices} transactions={transactions} jarsForDate={jarsForDate} accounts={bankAccounts} customCategories={customCategories}
+        hidden={isAmountsHidden} language={preferences.language} onSave={(transaction) => commitTransactionChange(null, transaction)} onDismiss={bankNotices.dismiss}
+        onAddCategory={(newCategory) => setCustomCategories((current) => [...current, newCategory])}
+        onUpdateCategory={(updatedCategory) => setCustomCategories((current) => current.map((category) => category.id === updatedCategory.id ? updatedCategory : category))}
+        onClose={() => setBankNoticeView(null)} onSetup={() => setBankNoticeView('setup')}/>}
+      {bankNoticeView === 'setup' && <BankNoticeSetup accounts={bankAccounts} language={preferences.language} onClose={() => setBankNoticeView(null)} onReceived={() => void bankNotices.refresh()}/>}
+
+      {needsWelcome && <WelcomeSetup key={user.id} language={preferences.language} onFinish={finishWelcome} onSkip={() => handlePreferencesChange({ ...preferences, experience: 'simple' })}/>}
+
       <TransactionModal
         isOpen={isTransactionModalOpen}
+        quickEntry={preferences.entryForm !== 'full'}
+        transactions={transactions}
         bankAccounts={bankAccounts}
         isAmountsHidden={isAmountsHidden}
         onClose={() => {
@@ -1715,6 +1947,15 @@ export default function App() {
         editingTransaction={editingTransaction}
         monthlySummaries={monthlySummaries}
       />
+
+      {pendingTransactionDeletion?.userId === user.id && <DeleteTransactionDialog
+        transaction={pendingTransactionDeletion.transaction}
+        jars={[...jars, ...archivedJars]}
+        bankAccounts={bankAccounts}
+        isAmountsHidden={isAmountsHidden}
+        onClose={() => setPendingTransactionDeletion(null)}
+        onConfirm={confirmDeleteTransaction}
+      />}
 
       <TransactionImportModal
         mode={transactionImportMode}
@@ -1768,6 +2009,7 @@ export default function App() {
         user={user}
         onAuthChanged={handleAuthChanged}
         onLogoutWarning={setLogoutWarning}
+        unsentEntries={unsentEntries}
       />
 
       {!isNativeApp && appFooter}

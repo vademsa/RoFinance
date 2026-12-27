@@ -60,13 +60,16 @@ test('temporary selection/grouping preserves all financial data, original detail
   expect(JSON.stringify(ledger)).not.toContain('Food test');
   expect(ledger.some(row => Object.values(row).includes('Breakfast test'))).toBe(true);
   await expenses.getByRole('button', { name: `${vi ? 'Xem giao dịch' : 'View transactions'} · Food test`, exact: true }).click();
-  await expect(dialog.getByRole('listitem')).toHaveCount(2);
-  await expect(dialog.getByText('Synthetic breakfast', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Synthetic cafe', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Original category', { exact: true }).or(dialog.getByText('Danh mục gốc', { exact: true }))).toHaveCount(2);
-  await expect(dialog.getByText('Synthetic income', { exact: true })).toHaveCount(0);
-  await expect(dialog.getByText('Synthetic previous cycle', { exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  const focus = page.getByRole('group', { name: vi ? 'Lọc theo danh mục' : 'Category filter', exact: true });
+  await expect(focus).toContainText('Food test'); await expect(focus).toContainText('Breakfast test'); await expect(focus).toContainText('Cafe test');
+  await expect(page.getByRole('button', { name: /^(Xóa giao dịch|Delete transaction)$/ })).toHaveCount(2);
+  await expect(page.getByText('Synthetic breakfast', { exact: true })).toBeVisible();
+  await expect(page.getByText('Synthetic cafe', { exact: true })).toBeVisible();
+  await expect(page.getByText('Synthetic income', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Synthetic previous cycle', { exact: true })).toHaveCount(0);
+  // The display-only group is still there after coming back.
+  await focus.getByRole('button', { name: vi ? 'Về thống kê' : 'Back to analytics', exact: true }).click();
+  await expect(expenses.getByRole('button', { name: `${vi ? 'Xem giao dịch' : 'View transactions'} · Food test`, exact: true })).toBeVisible();
   await open.click();
   await dialog.getByRole('button', { name: vi ? 'Bỏ chọn' : 'Clear selection', exact: true }).click();
   await dialog.getByRole('button', { name: vi ? 'Vẽ biểu đồ' : 'Apply to chart', exact: true }).click();

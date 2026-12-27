@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigationState } from './useNavigationState';
 import type { DrawResult, MaterialResult } from '../../shared/character';
 
 // Presentation only: server confirmation and receipt/idempotency remain in the
@@ -7,7 +8,7 @@ export function useDrawReveal(ownerKey: string | null, draw: () => Promise<{ res
   const [opening, setOpening] = useState(false);
   const [result, setResult] = useState<DrawResult | null>(null);
   const [confirmed, setConfirmed] = useState<DrawResult | null>(null);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useNavigationState('overlay.rewardDraw', false);
   const [runId, setRunId] = useState(0);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const confirmedRef = useRef<DrawResult | null>(null);
@@ -25,6 +26,13 @@ export function useDrawReveal(ownerKey: string | null, draw: () => Promise<{ res
     if (!inFlight.current || confirmedRef.current !== outcome) return;
     setResult(outcome); setOpening(false); inFlight.current = false;
   }, []);
+  useEffect(() => {
+    // Browser/native Back can hide the presentation while the confirmed draw
+    // finishes. Do not strand the in-flight flag when its dialog is unmounted.
+    if (visible || !opening || !confirmed || startedAt === null) return;
+    const timer = window.setTimeout(() => complete(confirmed), Math.max(0, 10000 - (Date.now() - startedAt)));
+    return () => window.clearTimeout(timer);
+  }, [visible, opening, confirmed, startedAt, complete]);
   const dismiss = () => { if (!inFlight.current) setVisible(false); };
   const show = () => {
     if (!ownerKey || inFlight.current) return;

@@ -1,4 +1,5 @@
 import type { Transaction } from '../types';
+import { isLoanPrincipal } from '../../shared/lending';
 
 export interface TransactionDateGroup {
   date: string;
@@ -6,6 +7,8 @@ export interface TransactionDateGroup {
   income: number;
   expense: number;
   transfer: number;
+  lent?: number;
+  recovered?: number;
 }
 
 export function sortTransactionsByDate(transactions: Transaction[]) {
@@ -31,7 +34,10 @@ export function groupTransactionsByDate(transactions: Transaction[]): Transactio
       transfer: 0,
     };
     group.transactions.push(transaction);
-    group[transaction.type] += transaction.amount;
+    if (isLoanPrincipal(transaction)) {
+      if (transaction.loanComponent === 'disbursement') group.lent = (group.lent || 0) + transaction.amount;
+      else group.recovered = (group.recovered || 0) + transaction.amount;
+    } else group[transaction.type] += transaction.amount;
     groups.set(date, group);
   }
   return [...groups.values()];

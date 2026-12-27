@@ -41,6 +41,9 @@ interface IncomeAllocatorModalProps {
   isAmountsHidden?: boolean;
 }
 
+/** Distinct from '', which means an untracked (external) salary account. */
+const SALARY_SOURCE_UNSELECTED = '__unselected__';
+
 export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
   isOpen,
   onClose,
@@ -64,13 +67,15 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const isEnglish = getRuntimePreferences().language === 'en';
+  const sourceUnselected = salaryAccountId === SALARY_SOURCE_UNSELECTED;
 
   useEffect(() => {
     if (!isOpen) return;
     setIncomeInput(salaryReceipt?.amount ?? currentIncome);
     setTempJars(jars.map((jar) => ({ ...jar })));
     setRecordSalary(bankAccounts.length > 0);
-    setSalaryAccountId(salaryReceipt?.salarySource === 'external' ? '' : salaryReceipt?.bankAccountId || bankAccounts[0]?.id || '');
+    // Never guess the source: a wrong guess records transfers from an account that did not receive the salary.
+    setSalaryAccountId(salaryReceipt?.salarySource === 'external' ? '' : salaryReceipt?.bankAccountId || SALARY_SOURCE_UNSELECTED);
     setUnlinkedAccountId(externalFallbackAccountId || '');
     setSalaryDate(salaryReceipt?.date || toLocalDateKey(new Date()));
     setError('');
@@ -91,7 +96,7 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
   tempJars.forEach((jar, index) => {
     const linked = bankAccounts.find(a => bankAccountKey(a) === bankAccountKey(jar));
     if (!linked && amounts[index] > 0) needsUnlinkedAccount = true;
-    const destination = linked?.id || salaryAccountId || unlinkedAccountId;
+    const destination = linked?.id || (sourceUnselected ? '' : salaryAccountId || unlinkedAccountId);
     receivingAccounts.set(destination, (receivingAccounts.get(destination) || 0) + amounts[index]);
   });
 
@@ -102,6 +107,10 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
       tempJars.some(j => !Number.isFinite(j.percentage) || j.percentage < 0 || j.percentage > 100) ||
       Math.abs(totalPercentage - 100) > 0.000001) {
       setError(isEnglish ? 'Enter a valid amount and allocations totalling 100%.' : 'Nhập số tiền hợp lệ và tổng tỷ lệ bằng 100%.');
+      return;
+    }
+    if (recordSalary && sourceUnselected) {
+      setError(isEnglish ? 'Select the account that received the salary.' : 'Vui lòng chọn tài khoản nhận lương.');
       return;
     }
     // Calculate new target budgets
@@ -155,29 +164,30 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
         <div className="p-6 space-y-6 max-h-[75vh] overflow-y-auto">
           <div className="space-y-3 rounded-2xl border border-zinc-700 bg-[#121214] p-4" data-no-translate="true">
             <label htmlFor="salary-entry-mode" className="block text-xs font-bold text-zinc-300">{isEnglish ? 'Action' : 'Thao tác'}</label>
-            <select id="salary-entry-mode" value={recordSalary ? 'salary' : 'budget'} onChange={e => { const salary = e.target.value === 'salary'; setRecordSalary(salary); setIncomeInput(salary ? salaryReceipt?.amount ?? currentIncome : jars.reduce((sum, j) => sum + (j.cycleAllocation ?? j.targetBudget - getCarryoverTotal(j) - getTransferredInTotal(j)), 0)); }} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-sm text-white">
+            <select required id="salary-entry-mode" value={recordSalary ? 'salary' : 'budget'} onChange={e => { const salary = e.target.value === 'salary'; setRecordSalary(salary); setIncomeInput(salary ? salaryReceipt?.amount ?? currentIncome : jars.reduce((sum, j) => sum + (j.cycleAllocation ?? j.targetBudget - getCarryoverTotal(j) - getTransferredInTotal(j)), 0)); }} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-sm text-white">
               <option value="salary" disabled={!bankAccounts.length}>{isEnglish ? 'Record salary and distribute to accounts' : 'Ghi nhận lương và phân bổ vào tài khoản'}</option>
               <option value="budget">{isEnglish ? 'Adjust budget limits only (no bank transaction)' : 'Chỉ điều chỉnh hạn mức (không ghi thu vào ngân hàng)'}</option>
             </select>
             {recordSalary && <>
               <label htmlFor="salary-bank-account" className="block text-xs font-bold text-zinc-300">{isEnglish ? 'Salary receiving account' : 'Tài khoản nhận lương'}</label>
-              <select id="salary-bank-account" value={salaryAccountId} onChange={e => setSalaryAccountId(e.target.value)} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-sm text-white">
+              <select aria-required="true" id="salary-bank-account" value={salaryAccountId} onChange={e => setSalaryAccountId(e.target.value)} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-sm text-white">
+                <option value={SALARY_SOURCE_UNSELECTED} disabled>{isEnglish ? 'Select the salary account' : 'Chọn tài khoản nhận lương'}</option>
                 <option value="">{isEnglish ? 'Untracked salary account · receive directly into allocated accounts' : 'Tài khoản lương chưa khai báo · nhận trực tiếp vào tài khoản phân bổ'}</option>
                 {bankAccounts.map(a => <option key={a.id} value={a.id}>{a.bankName} · {a.accountNumber}</option>)}
               </select>
               {!salaryAccountId && <p className="text-xs text-zinc-400">{isEnglish ? 'Each allocated account receives income directly. No source account is created or debited, and no internal transfer is recorded.' : 'Mỗi tài khoản được phân bổ nhận thu trực tiếp. Không tạo hoặc trừ tiền tài khoản nguồn, không ghi chuyển khoản nội bộ.'}</p>}
               {!salaryAccountId && needsUnlinkedAccount && <>
                 <label htmlFor="salary-unlinked-account" className="block text-xs font-bold text-zinc-300">{isEnglish ? 'Receiving account for unlinked jars' : 'Tài khoản nhận tiền của hũ chưa liên kết'}</label>
-                <select id="salary-unlinked-account" value={unlinkedAccountId} onChange={e => setUnlinkedAccountId(e.target.value)} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-sm text-white">
+                <select required id="salary-unlinked-account" value={unlinkedAccountId} onChange={e => setUnlinkedAccountId(e.target.value)} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-sm text-white">
                   <option value="">{isEnglish ? 'Select a saved account' : 'Chọn tài khoản đã lưu'}</option>
                   {bankAccounts.map(a => <option key={a.id} value={a.id}>{a.bankName} · {a.accountNumber}</option>)}
                 </select>
               </>}
               <label htmlFor="salary-received-date" className="block text-xs font-bold text-zinc-300">{isEnglish ? 'Salary received date' : 'Ngày nhận lương'}</label>
-              <input id="salary-received-date" type="date" min={cycleStart} max={toLocalDateKey(new Date())} value={salaryDate} onChange={e => setSalaryDate(e.target.value)} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-base text-white" />
+              <input required id="salary-received-date" type="date" min={cycleStart} max={toLocalDateKey(new Date())} value={salaryDate} onChange={e => setSalaryDate(e.target.value)} disabled={saving} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-base text-white" />
               {salaryReceipt && <p className="text-xs text-amber-300">{isEnglish ? 'This cycle already has a salary receipt. Saving replaces that receipt and its transfers; it does not add salary again.' : 'Chu kỳ này đã ghi nhận lương. Lưu lại sẽ điều chỉnh giao dịch và chuyển khoản của lần đó, không cộng lương thêm lần nữa.'}</p>}
               <div className="space-y-1 text-xs text-zinc-300">
-                <p>{salaryAccountId
+                <p>{salaryAccountId && !sourceUnselected
                   ? (isEnglish ? 'Account increases after allocation (shared jars are combined; unlinked jars stay in the salary account):' : 'Tiền tăng thêm ở từng tài khoản (hũ dùng chung được cộng gộp; hũ chưa liên kết giữ tiền ở tài khoản nhận lương):')
                   : (isEnglish ? 'Direct receipts by allocated account (shared jars are combined):' : 'Thu trực tiếp theo tài khoản phân bổ (cộng gộp các hũ dùng chung):')}</p>
                 {[...receivingAccounts].filter(([, amount]) => amount > 0).map(([id, amount]) => {
@@ -190,12 +200,12 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
           </div>
           {/* Income Input Section */}
           <div className="bg-[#121214] p-5 rounded-2xl border border-zinc-800 space-y-3">
-            <label className="block text-xs font-bold uppercase tracking-wider text-zinc-300">
+            <label htmlFor="salary-income-amount" className="block text-xs font-bold uppercase tracking-wider text-zinc-300">
               Nhập tổng thu nhập / lương hàng tháng ({getDisplayCurrencyCode()})
             </label>
             <div className="relative">
               <CurrencyInput
-                id="salary-income-amount"
+                id="salary-income-amount" required
                 value={incomeInput || ''}
                 onValueChange={(value) => setIncomeInput(value === '' ? 0 : value)}
                 placeholder={isAmountsHidden ? '••••••••' : '20.000.000'}

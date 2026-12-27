@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MonthlyCycleSummary, Transaction } from '../../src/types';
-import { dashboardDate, getDashboardCalendar, getDashboardDays, getDashboardPeriods, getDashboardTransactions } from '../../src/utils/dashboard';
+import { dashboardDate, getDashboardCalendar, getDashboardDays, getDashboardPeriods, getDashboardTransactions, isSavingsContribution } from '../../src/utils/dashboard';
 
 const tx = (id: string, type: Transaction['type'], amount: number, date: string, jarId = 'jar-a', bankAccountId?: string): Transaction =>
   ({ id, type, amount, date, jarId, bankAccountId, category: 'Synthetic custom', description: 'Synthetic' });
@@ -73,4 +73,26 @@ test('reset-day changes cannot put the same transaction in a saved cycle and an 
   assert.equal(periods.find(row => row.start === '2026-08-20')?.end, '2026-08-24');
   const ids = periods.flatMap(period => getDashboardTransactions(rows, period).map(row => row.id));
   assert.equal(ids.length, rows.length); assert.equal(new Set(ids).size, rows.length);
+});
+
+test('savings are a subset of recorded outflows, identified by category rather than jar or description', () => {
+  const savings = { ...tx('saving', 'expense', 1000000, '2026-10-01', 'jar-safe'), categoryId: 'default-expense-ffa-savings', category: 'Gửi tiết kiệm' };
+  const health = { ...tx('health', 'expense', 100000, '2026-10-01', 'jar-safe'), categoryId: 'default-expense-safe-emergency-health', description: 'Chuyển vào Tikop tiết kiệm', categoryIcon: 'piggy-bank' as const };
+  const legacy = { ...tx('old-savings', 'expense', 200000, '2026-10-01', '', 'bank'), category: ' GỬI   TIẾT KIỆM ' };
+  const rows = [savings, health, legacy];
+  const before = structuredClone(rows);
+  const day = getDashboardDays(rows, period).find(day => day.date === '2026-10-01')!;
+  assert.equal(day.expense, 1300000);
+  assert.equal(day.savings, 1200000);
+  assert.equal(day.expense - day.savings, 100000);
+  assert.equal(day.count, 3);
+  assert.deepEqual(rows, before);
+  assert.equal(isSavingsContribution(health), false);
+  assert.equal(isSavingsContribution({ ...savings, type: 'income' }), false);
+  assert.equal(isSavingsContribution({ ...savings, type: 'transfer' }), false);
+  assert.equal(isSavingsContribution({ ...savings, categoryId: 'custom-similar-name' }), false);
+  assert.equal(isSavingsContribution({ ...savings, categoryId: undefined, category: 'Savings' }), true);
+  assert.equal(getDashboardDays([], period).every(day => day.savings === 0), true);
+  assert.equal(getDashboardDays(getDashboardTransactions(rows, period, 'outside'), period).find(day => day.date === '2026-10-01')?.savings, 200000);
+  assert.equal(getDashboardDays(getDashboardTransactions(rows, { ...period, end: '2026-09-30' }), period).reduce((sum, day) => sum + day.savings, 0), 0);
 });

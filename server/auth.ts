@@ -12,6 +12,7 @@ declare module 'express-session' {
     email: string;
     oauthState?: string;
     oauthProvider?: 'google' | 'apple';
+    oauthStorageUser?: string; // Set only while asking Google for permission to keep a sheet.
   }
 }
 

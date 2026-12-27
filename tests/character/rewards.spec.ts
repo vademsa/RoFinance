@@ -1,5 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
+import { COSMETICS } from '../../shared/character';
 import { characterFixture, startDraw } from './fixture';
+
+const publicPrizes = COSMETICS.filter(item => !item.starter && !item.secret);
 
 async function rewards(page: Page, language: 'vi' | 'en' = 'en') {
   await page.goto('/');
@@ -21,12 +24,12 @@ test('catalogue previews public prizes without odds and keeps undiscovered names
   await expect(catalogue.getByRole('button', { name: 'Special', exact: true })).toBeVisible();
   await expect(page.locator('.reward-secret-notice')).toContainText('7 secret items');
   await expect(page.locator('.reward-prize')).toHaveCount(6);
-  await expect(page.getByRole('navigation', { name: 'Reward catalogue pagination' })).toContainText('/ 35 items');
+  await expect(page.getByRole('navigation', { name: 'Reward catalogue pagination' })).toContainText(`/ ${publicPrizes.filter(item => item.rarity === 'common').length} items`);
   await expect(page.locator('.reward-prize-odds')).toHaveCount(0);
   await expect(catalogue).not.toContainText('%');
   await catalogue.getByRole('button', { name: 'Rare', exact: true }).click();
   await expect(page.locator('.reward-prize')).toHaveCount(6);
-  await expect(page.getByRole('navigation', { name: 'Reward catalogue pagination' })).toContainText('/ 28 items');
+  await expect(page.getByRole('navigation', { name: 'Reward catalogue pagination' })).toContainText(`/ ${publicPrizes.filter(item => item.rarity === 'rare').length} items`);
   await expect(page.locator('.reward-prize-odds')).toHaveCount(0);
   await catalogue.getByRole('button', { name: 'Special', exact: true }).click();
   await expect(page.locator('.reward-prize')).toHaveCount(6);
@@ -35,7 +38,7 @@ test('catalogue previews public prizes without odds and keeps undiscovered names
   await expect(page.locator('.reward-prize')).toHaveCount(6);
   await expect(page.locator('.reward-prize-odds')).toHaveCount(0);
   await catalogue.getByLabel('Filter item category', { exact: true }).selectOption('hat');
-  await expect(page.locator('.reward-prize')).toHaveCount(2);
+  await expect(page.locator('.reward-prize')).toHaveCount(publicPrizes.filter(item => item.slot === 'hat' && item.rarity === 'legendary').length);
   await expect(page.locator('.reward-prize-odds')).toHaveCount(0);
   await expect(catalogue).not.toContainText(/Comet crown|Aurora jacket|Orbital backpack|Singularity crown|Dragon pack|Astral expression|Eclipse coat|Basic shirt/);
   await page.getByRole('button', { name: 'Close rewards', exact: true }).click();
@@ -134,7 +137,8 @@ test('Vietnamese catalogue works in both themes at narrow sizes and honours redu
   await rewards(page, 'vi');
   await page.getByRole('button', { name: 'Xem phần thưởng', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('Danh sách phần thưởng');
-  await expect(page.locator('.reward-secret-notice')).toContainText('7 vật phẩm bí mật · 0,000333%');
+  await expect(page.locator('.reward-secret-notice')).toContainText(`${COSMETICS.filter(item => item.secret).length} vật phẩm bí mật`);
+  await expect(page.locator('.reward-catalogue')).not.toContainText('%');
   await page.setViewportSize({ width: 320, height: 812 });
   expect(await page.getByRole('dialog').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await page.getByRole('button', { name: 'Đóng phần thưởng', exact: true }).click();

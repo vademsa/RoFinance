@@ -44,10 +44,11 @@ test('admin overview/catalogue bilingual filters pagination themes and responsiv
   await page.getByRole('button', { name: 'Toggle light and dark theme' }).click();
   await page.getByRole('button', { name: 'Item catalogue', exact: true }).click();
   await expect(page.locator('.admin-item')).toHaveCount(12);
-  await expect(page.locator('.admin-pagination')).toContainText('Page 1 / 10');
+  const pages = Math.ceil(COSMETICS.length / 12);
+  await expect(page.locator('.admin-pagination')).toContainText(`Page 1 / ${pages}`);
   const first = await page.locator('.admin-item').first().getAttribute('data-item-id');
   await page.getByRole('button', { name: 'Next page' }).click();
-  await expect(page.locator('.admin-pagination')).toContainText('Page 2 / 10');
+  await expect(page.locator('.admin-pagination')).toContainText(`Page 2 / ${pages}`);
   expect(await page.locator('.admin-item').first().getAttribute('data-item-id')).not.toBe(first);
   await page.getByLabel('Find an item', { exact: true }).fill('rofinance');
   await expect(page.locator('.admin-item')).toHaveCount(7);

@@ -23,7 +23,8 @@ test('profile cards and cycle selector stay compact across tabs and viewport siz
         return { cards, selector: select.height, stage: panel.height, aside: aside.getBoundingClientRect().height,
           gap: aside.children[1].getBoundingClientRect().top - aside.children[0].getBoundingClientRect().bottom };
       });
-      expect(dimensions.cards[0]).toBeLessThan(650);
+      // Includes the outfit-set and gender controls; the narrowest layout is about 714px.
+      expect(dimensions.cards[0]).toBeLessThan(750);
       expect(dimensions.cards[1]).toBeLessThan(750);
       expect(dimensions.selector).toBeGreaterThanOrEqual(44);
       expect(dimensions.selector).toBeLessThan(70);
@@ -32,7 +33,7 @@ test('profile cards and cycle selector stay compact across tabs and viewport siz
       expect(await page.locator('.character-profile').evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       if (tab === 'Rewards') {
-        await expect(page.getByText('This account has received 1000 test draw points.', { exact: false })).toBeVisible();
+        await expect(page.getByText('This account has received 1000 bonus points', { exact: false })).toBeVisible();
         expect(await page.locator('.character-stat').evaluateAll((cards) => cards.every((card) => card.scrollWidth <= card.clientWidth))).toBe(true);
       }
     }

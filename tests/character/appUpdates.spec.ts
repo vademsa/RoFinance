@@ -62,7 +62,7 @@ test('refresh waits for an in-flight finance save and does not discard the saved
     if (route.request().method() === 'PUT') { saveStarted = true; await held; }
     await route.fallback();
   });
-  await page.getByRole('button', { name: /Hide amounts|Hide amount|Ẩn số tiền/ }).click();
+  await page.getByRole('button', { name: 'Hide all amounts', exact: true }).click();
   await expect.poll(() => saveStarted).toBe(true);
   fixture.updateRelease();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));

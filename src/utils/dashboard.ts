@@ -1,9 +1,19 @@
 import type { MonthlyCycleSummary, Transaction } from '../types';
 import { getFinancialCycleStart, getNextFinancialCycleStart, parseLocalDate, toLocalDateKey } from './monthlyCycle';
+import { isLoanPrincipal } from '../../shared/lending';
 
 export interface DashboardPeriod { id: string; start: string; end: string; isCurrent: boolean }
 export type DashboardScope = 'all' | 'jars' | 'outside';
-export interface DashboardDay { date: string; income: number; expense: number; count: number; transactions: Transaction[] }
+export interface DashboardDay { date: string; income: number; expense: number; savings: number; lent?: number; recovered?: number; count: number; transactions: Transaction[] }
+
+/** A display breakdown only: savings remain part of recorded account outflows. */
+export function isSavingsContribution(tx: Transaction) {
+  if (tx.type !== 'expense') return false;
+  if (tx.categoryId) return tx.categoryId === 'default-expense-ffa-savings';
+  if (typeof tx.category !== 'string') return false;
+  // Support old records without IDs, but never infer savings from jar, icon or description.
+  return ['gửi tiết kiệm', 'savings', 'savings deposit'].includes(tx.category.trim().normalize('NFC').replace(/\s+/g, ' ').toLowerCase());
+}
 
 /** Saved date prefix, interpreted locally, never converted through UTC. */
 export function dashboardDate(value: string): string | null {
@@ -58,7 +68,7 @@ export function getDashboardTransactions(transactions: Transaction[], period: Da
   return transactions.filter(tx => {
     const date = dashboardDate(tx.date);
     if (!date || date < period.start || date > period.end || !Number.isFinite(tx.amount) || tx.amount <= 0
-      || (tx.type !== 'income' && tx.type !== 'expense')) return false;
+      || (tx.type !== 'income' && tx.type !== 'expense' && !isLoanPrincipal(tx))) return false;
     const inJar = isDashboardJarTransaction(tx);
     if ((scope === 'jars' && !inJar) || (scope === 'outside' && inJar)) return false;
     // undefined = all, '' = cash / account not recorded. Never guess an account
@@ -72,16 +82,21 @@ export function getDashboardDays(transactions: Transaction[], period: DashboardP
   for (const tx of transactions) {
     const date = dashboardDate(tx.date);
     if (!date || date < period.start || date > period.end || !Number.isFinite(tx.amount) || tx.amount <= 0
-      || (tx.type !== 'income' && tx.type !== 'expense')) continue;
-    const day = byDate.get(date) || { date, income: 0, expense: 0, count: 0, transactions: [] };
-    day[tx.type] += tx.amount; day.count++; day.transactions.push(tx); byDate.set(date, day);
+      || (tx.type !== 'income' && tx.type !== 'expense' && !isLoanPrincipal(tx))) continue;
+    const day = byDate.get(date) || { date, income: 0, expense: 0, savings: 0, count: 0, transactions: [] };
+    if (isSavingsContribution(tx)) day.savings += tx.amount;
+    if (isLoanPrincipal(tx)) {
+      if (tx.loanComponent === 'disbursement') day.lent = (day.lent || 0) + tx.amount;
+      else day.recovered = (day.recovered || 0) + tx.amount;
+    } else if (tx.type === 'income' || tx.type === 'expense') day[tx.type] += tx.amount;
+    day.count++; day.transactions.push(tx); byDate.set(date, day);
   }
   const start = parseLocalDate(period.start), end = parseLocalDate(period.end);
   if (!start || !end || start > end) return [];
   const days: DashboardDay[] = [];
   for (const cursor = new Date(start); cursor <= end; cursor.setDate(cursor.getDate() + 1)) {
     const date = toLocalDateKey(cursor);
-    days.push(byDate.get(date) || { date, income: 0, expense: 0, count: 0, transactions: [] });
+    days.push(byDate.get(date) || { date, income: 0, expense: 0, savings: 0, count: 0, transactions: [] });
   }
   return days;
 }

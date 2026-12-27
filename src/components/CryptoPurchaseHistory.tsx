@@ -1,0 +1,30 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Pencil, Trash2, X } from 'lucide-react';
+import type { CryptoAsset } from '../types';
+import { getRuntimePreferences } from '../lib/preferences';
+import { formatDateVI, formatUSD, formatVND } from '../utils/formatters';
+import { localizeText } from './TranslationLayer';
+
+export function CryptoPurchaseHistory({ symbol, lots, hidden, onClose, onEdit, onDelete }: {
+  symbol: string; lots: CryptoAsset[]; hidden: boolean; onClose: () => void;
+  onEdit: (asset: CryptoAsset) => void; onDelete: (id: string) => string | void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [page, setPage] = useState(0); const [confirmId, setConfirmId] = useState(''); const [error, setError] = useState('');
+  const en = getRuntimePreferences().language === 'en'; const t = (vi: string, english: string) => en ? english : vi;
+  useEffect(() => { const node = dialog.current; node?.showModal(); return () => node?.close(); }, []);
+  const rows = [...lots].sort((a, b) => (b.buyDate || '').localeCompare(a.buyDate || ''));
+  const pages = Math.max(1, Math.ceil(rows.length / 5)); const current = Math.min(page, pages - 1);
+  return <dialog ref={dialog} data-no-translate="true" aria-labelledby="crypto-history-title" onCancel={onClose}
+    onClick={event => { if (event.target !== event.currentTarget) return; const rect = event.currentTarget.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) onClose(); }}
+    className="m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-2xl border border-zinc-700 bg-[#18181b] p-4 text-zinc-100 shadow-2xl backdrop:bg-black/75 sm:p-6">
+    <header className="flex items-start justify-between gap-3"><div><h2 id="crypto-history-title" className="text-lg font-black text-white">{t('Lịch sử mua', 'Purchase history')} · {symbol}</h2><p className="mt-1 text-xs text-zinc-400">{t('Giữ từng lần mua để tính giá vốn bình quân theo số lượng.', 'Individual purchase lots determine the quantity-weighted average cost.')}</p></div><button type="button" aria-label={t('Đóng', 'Close')} onClick={onClose} className="min-h-11 min-w-11 cursor-pointer rounded-xl p-2 hover:bg-zinc-800"><X size={20}/></button></header>
+    {error && <p role="alert" className="mt-3 rounded-xl border border-rose-500/30 p-3 text-xs text-rose-300">{localizeText(error, en ? 'en' : 'vi')}</p>}
+    <ul className="mt-4 space-y-3">{rows.slice(current * 5, (current + 1) * 5).map(lot => <li key={lot.id} data-crypto-lot={lot.id} className="rounded-xl border border-zinc-700 p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0 flex-1"><p className="break-words text-xs font-bold text-white">{lot.buyDate ? formatDateVI(lot.buyDate) : t('Chưa ghi ngày', 'Date not recorded')} · {lot.exchange || 'Binance'}</p><p className="mt-2 break-all font-mono text-xs">{hidden ? '••••' : lot.amountHeld} {symbol} × {formatUSD(lot.buyPriceUSD, hidden)}</p><p className="mt-1 text-xs text-zinc-300">{t('Hũ', 'Jar')}: {lot.linkedJarCode || '—'}</p><p className="mt-1 text-xs text-zinc-400">{lot.purchaseTransactionId ? t('Đã ghi chi', 'Expense recorded') + ': ' + formatVND(lot.purchaseCostVND || 0, hidden) : lot.buyPriceUSD === 0 ? t('Airdrop / nhận miễn phí · không ghi chi', 'Airdrop / free receipt · no expense') : t('Khoản cũ · không tự ghi chi lại', 'Legacy entry · not charged again')}</p>{lot.notes && <p className="mt-2 break-words text-[11px] text-zinc-400">{lot.notes}</p>}</div><div className="flex gap-1"><button type="button" aria-label={t('Sửa lần mua', 'Edit purchase')} onClick={() => onEdit(lot)} className="min-h-11 min-w-11 cursor-pointer rounded-xl p-2 text-indigo-300 hover:bg-zinc-800"><Pencil size={16}/></button><button type="button" aria-label={t('Xóa lần mua', 'Delete purchase')} onClick={() => { setConfirmId(lot.id); setError(''); }} className="min-h-11 min-w-11 cursor-pointer rounded-xl p-2 text-rose-400 hover:bg-zinc-800"><Trash2 size={16}/></button></div></div>
+      {confirmId === lot.id && <div className="mt-3 space-y-2 border-t border-zinc-700 pt-3"><p className="text-xs text-amber-300">{lot.purchaseTransactionId ? t('Xóa lần mua sẽ xóa khoản chi liên kết và hoàn lại hạn mức hũ, số dư tài khoản tương ứng. Đây không phải bán coin.', 'Deleting this purchase also removes its expense and restores the corresponding jar budget and account balance. This is not a coin sale.') : t('Chỉ xóa bản ghi coin cũ; không thay đổi các khoản chi đã ghi thủ công.', 'Only removes this legacy holding; manually recorded expenses remain unchanged.')}</p><div className="flex gap-2"><button type="button" onClick={() => setConfirmId('')} className="min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 text-xs">{t('Hủy', 'Cancel')}</button><button type="button" onClick={() => { const result = onDelete(lot.id); if (result) setError(result); else setConfirmId(''); }} className="min-h-11 cursor-pointer rounded-xl border border-rose-500/40 px-3 text-xs text-rose-300">{t('Xác nhận xóa lần mua', 'Confirm purchase deletion')}</button></div></div>}
+    </li>)}</ul>
+    {rows.length === 0 && <p className="py-8 text-center text-xs text-zinc-400">{t('Không còn lần mua nào.', 'No purchases remaining.')}</p>}
+    <nav className="mt-4 flex items-center justify-between gap-2" aria-label={t('Phân trang lịch sử mua', 'Purchase history pages')}><button type="button" disabled={current === 0} onClick={() => setPage(current - 1)} className="min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 text-xs disabled:opacity-40">{t('Trước', 'Previous')}</button><span className="text-xs text-zinc-400">{current + 1}/{pages}</span><button type="button" disabled={current === pages - 1} onClick={() => setPage(current + 1)} className="min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 text-xs disabled:opacity-40">{t('Sau', 'Next')}</button></nav>
+  </dialog>;
+}

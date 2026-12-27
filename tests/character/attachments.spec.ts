@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { COSMETICS } from '../../shared/character';
 import { legendaryAttachment } from '../../src/utils/legendaryAttachments';
-import { characterFixture } from './fixture';
+import { characterFixture, openJars } from './fixture';
 
 test('legendary wings and halos are consistent in inventory, preview, saved outfit and smaller portraits', async ({ page }, info) => {
   const items = COSMETICS.filter((item) => legendaryAttachment(item));
@@ -11,6 +11,7 @@ test('legendary wings and halos are consistent in inventory, preview, saved outf
   const points = fixture.state().spentPoints;
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/');
+  await openJars(page);
   await expect(page.locator('.character-companion-portrait [data-attachment="angel-wings"]')).toHaveCount(1);
   await expect(page.locator('.character-companion-portrait [data-attachment="angel-halo"]')).toHaveCount(1);
   await page.getByRole('button', { name: 'Character profile', exact: true }).click();

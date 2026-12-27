@@ -1,4 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { useNavigationState } from '../hooks/useNavigationState';
+import { lendingTotals } from '../../shared/lending';
 import {
   Bar, CartesianGrid, ComposedChart, Line, ReferenceLine,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -7,7 +9,7 @@ import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, CalendarRange,
   Check, ChevronDown, FileSpreadsheet, Layers3, Pencil, Printer, Target, Wallet, X,
 } from 'lucide-react';
-import type { BankAccount, Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
+import type { Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
 import { formatShortVND, formatVND } from '../utils/formatters';
 import { getDisplayCurrencyCode, getRuntimePreferences } from '../lib/preferences';
 import { formatCycleDate, parseLocalDate } from '../utils/monthlyCycle';
@@ -17,20 +19,21 @@ import {
 } from '../utils/analytics';
 import { CurrencyInput } from './CurrencyInput';
 import { CategoryChartPanel } from './CategoryChartPanel';
-import { getChartCategoryTransactions } from '../utils/categoryChartView';
-import { CategoryTransactionsDialog } from './CategoryTransactionsDialog';
+import { defaultCategoryChartView, type CategoryFocus, type SavedChartViews } from '../utils/categoryChartView';
 
 interface AnalyticsChartsProps {
   jars: Jar[];
   jarRegistry?: Jar[];
   transactions: Transaction[];
   customCategories?: TransactionCategory[];
-  bankAccounts?: BankAccount[];
   monthlyIncome: number;
   isAmountsHidden?: boolean;
   monthlySummaries: MonthlyCycleSummary[];
   resetDay: number;
   onUpdateSummaryIncome: (summaryId: string, income: number) => void;
+  onViewCategory: (focus: CategoryFocus) => void;
+  chartViews: SavedChartViews;
+  onChangeChartViews: (views: SavedChartViews) => void;
   onExportExcel?: (cycle: AnalyticsCycle) => void;
   onExportPDF?: (cycle: AnalyticsCycle) => void;
 }
@@ -73,21 +76,22 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   jarRegistry = jars,
   transactions,
   customCategories = [],
-  bankAccounts = [],
   monthlyIncome,
   isAmountsHidden = false,
   monthlySummaries,
   resetDay,
   onUpdateSummaryIncome,
+  onViewCategory,
+  chartViews,
+  onChangeChartViews,
   onExportExcel,
   onExportPDF,
 }) => {
-  const [selectedCycleId, setSelectedCycleId] = useState('CURRENT');
-  const [overviewScope, setOverviewScope] = useState('RECENT');
-  const [chartMode, setChartMode] = useState<'cashflow' | 'budget'>('cashflow');
+  const [selectedCycleId, setSelectedCycleId] = useNavigationState('analytics.cycle', 'CURRENT', 'context');
+  const [overviewScope, setOverviewScope] = useNavigationState('analytics.scope', 'RECENT', 'context');
+  const [chartMode, setChartMode] = useNavigationState<'cashflow' | 'budget'>('analytics.chart', 'cashflow', 'context');
   const [editingSummaryId, setEditingSummaryId] = useState<string | null>(null);
   const [incomeDraft, setIncomeDraft] = useState<number | ''>('');
-  const [viewingCategory, setViewingCategory] = useState<{ category: CategoryTotal; sourceNames: string[]; type: 'income' | 'expense'; cycleId: string } | null>(null);
   const isEnglish = getRuntimePreferences().language === 'en';
   const labels = isEnglish ? {
     title: 'Financial analytics',
@@ -241,7 +245,14 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
   const selected = selectedCycleId === 'CURRENT'
     ? current
     : cycles.find((cycle) => cycle.id === selectedCycleId) || current;
-  useEffect(() => { setViewingCategory(null); }, [selected.id, isAmountsHidden]);
+  const chartView = (type: CategoryFocus['type']) => {
+    const saved = chartViews[type];
+    return saved?.cycleId === selected.id ? saved.view : defaultCategoryChartView();
+  };
+  const viewCategory = (type: CategoryFocus['type']) => (category: CategoryTotal, names: string[]) => onViewCategory({
+    label: category.name, isCustom: category.isCustom, names, type, cycleId: selected.isCurrent ? 'CURRENT' : selected.id,
+  });
+  const chooseCycle = (id: string) => { setSelectedCycleId(id); onChangeChartViews({}); };
   const completed = cycles.filter((cycle) => !cycle.isCurrent).reverse();
   const yearOptions = [...new Set(cycles.map((cycle) => cycle.start.slice(0, 4)))].reverse();
   const effectiveOverviewScope = overviewScope === 'RECENT' || yearOptions.includes(overviewScope)
@@ -369,7 +380,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
               <select
                 id="analytics-cycle"
                 value={selected.isCurrent ? 'CURRENT' : selectedCycleId}
-                onChange={(event) => setSelectedCycleId(event.target.value)}
+                onChange={(event) => chooseCycle(event.target.value)}
                 className="mt-1 w-full min-w-0 rounded-lg border border-zinc-700 bg-[#18181b] px-2 py-1.5 text-xs font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 lg:w-60"
               >
                 <option value="CURRENT">{labels.current}</option>
@@ -411,6 +422,14 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         />
       </section>
 
+      {selected.transactions.some(tx => tx.loanId) && <section data-no-translate="true" aria-label={isEnglish ? 'Lending in selected cycle' : 'Cho vay trong chu kỳ đang chọn'} className="rounded-2xl border border-sky-500/30 bg-sky-500/5 p-4">
+        <h2 className="text-sm font-bold text-white">{isEnglish ? 'Lending in this cycle' : 'Cho vay trong chu kỳ này'}</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">{(() => { const totals = lendingTotals(selected.transactions); return [
+          [isEnglish ? 'Principal lent' : 'Gốc giải ngân', totals.lent], [isEnglish ? 'Principal recovered' : 'Gốc thu hồi', totals.recovered],
+          [isEnglish ? 'Interest received' : 'Lãi đã nhận', totals.interest], [isEnglish ? 'Net lending cash flow' : 'Dòng tiền cho vay ròng', totals.net],
+        ].map(([label, amount]) => <div key={label}><p className="text-xs text-zinc-400">{label}</p><p className="mt-1 break-all font-mono text-sm font-bold text-sky-300">{formatVND(Number(amount), isAmountsHidden)}</p></div>); })()}</div>
+        <p className="mt-3 text-xs text-zinc-400">{isEnglish ? 'Principal movements are separate from income and expenses above. Only interest received counts as income. Outstanding loans carry across salary cycles.' : 'Các chỉ số thu/chi bên trên không bao gồm gốc cho vay và gốc thu hồi; chỉ lãi đã nhận tính vào thu nhập. Khoản phải thu được giữ qua các chu kỳ lương.'}</p>
+      </section>}
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <span className={'rounded-full border px-3 py-1 font-bold ' + (selected.net < 0
           ? 'border-rose-500/30 bg-rose-500/10 text-rose-400'
@@ -631,8 +650,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         <div role="region" aria-label={labels.categories} className="min-w-0 rounded-[24px] border border-zinc-800 bg-[#121214] p-4 sm:p-5">
           <h3 className="text-sm font-extrabold text-white">{labels.categories}</h3>
           <p className="mb-4 mt-1 text-xs text-zinc-400">{labels.categoryDetail}</p>
-          <CategoryChartPanel key={selected.id} categories={expenseCategories} type="expense" chartLabel={labels.expenseChart} emptyLabel={labels.uncategorizedExpense} isAmountsHidden={isAmountsHidden}
-            onViewTransactions={(category, sourceNames) => setViewingCategory({ category, sourceNames, type: 'expense', cycleId: selected.id })} />
+          <CategoryChartPanel key={selected.id} view={chartView('expense')} onChangeView={view => onChangeChartViews({ ...chartViews, expense: { cycleId: selected.id, view } })} categories={expenseCategories} type="expense" chartLabel={labels.expenseChart} emptyLabel={labels.uncategorizedExpense} isAmountsHidden={isAmountsHidden}
+            onViewTransactions={viewCategory('expense')} />
           {!isAmountsHidden && recordedExpense !== selected.expense && (recordedExpense > 0 || selected.expense > 0) && (
             <p className="mt-4 text-[11px] text-amber-400">{labels.incompleteExpenses}</p>
           )}
@@ -640,8 +659,8 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         <div role="region" aria-label={labels.sources} className="min-w-0 rounded-[24px] border border-zinc-800 bg-[#121214] p-4 sm:p-5">
           <h3 className="text-sm font-extrabold text-white">{labels.sources}</h3>
           <p className="mb-4 mt-1 text-xs text-zinc-400">{labels.sourceDetail}</p>
-          <CategoryChartPanel key={selected.id} categories={incomeCategories} type="income" chartLabel={labels.incomeChart} emptyLabel={labels.noIncomeTransactions} isAmountsHidden={isAmountsHidden}
-            onViewTransactions={(category, sourceNames) => setViewingCategory({ category, sourceNames, type: 'income', cycleId: selected.id })} />
+          <CategoryChartPanel key={selected.id} view={chartView('income')} onChangeView={view => onChangeChartViews({ ...chartViews, income: { cycleId: selected.id, view } })} categories={incomeCategories} type="income" chartLabel={labels.incomeChart} emptyLabel={labels.noIncomeTransactions} isAmountsHidden={isAmountsHidden}
+            onViewTransactions={viewCategory('income')} />
           {!isAmountsHidden && recordedIncome !== selected.income && selected.income > 0 && (
             <p className="mt-4 text-[11px] text-amber-400">{labels.incompleteSources}</p>
           )}
@@ -669,7 +688,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                   <div key={summary.id} className="rounded-xl border border-zinc-800 bg-[#18181b] p-3 text-xs">
                     <button
                       type="button"
-                      onClick={() => { setSelectedCycleId(summary.id); scrollPageToTop(); }}
+                      onClick={() => { chooseCycle(summary.id); scrollPageToTop(); }}
                       className="font-bold text-indigo-300 underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >{cycleLabel(summary.cycleStart, summary.cycleEnd)}</button>
                     <div className="mt-3 grid grid-cols-2 gap-2">
@@ -704,7 +723,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
                         <td className="px-3 py-3">
                           <button
                             type="button"
-                            onClick={() => { setSelectedCycleId(summary.id); scrollPageToTop(); }}
+                            onClick={() => { chooseCycle(summary.id); scrollPageToTop(); }}
                             className="font-semibold text-white underline decoration-indigo-500/40 underline-offset-4 hover:text-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                           >{cycleLabel(summary.cycleStart, summary.cycleEnd)}</button>
                         </td>
@@ -722,12 +741,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           </>
         )}
       </section>
-      {!isAmountsHidden && viewingCategory?.cycleId === selected.id && (
-        <CategoryTransactionsDialog category={viewingCategory.category} type={viewingCategory.type}
-          showOriginalCategories={viewingCategory.sourceNames.length > 1}
-          transactions={getChartCategoryTransactions(selected.transactions, viewingCategory.type, viewingCategory.sourceNames)}
-          jars={jarRegistry} bankAccounts={bankAccounts} period={cycleLabel(selected.start, selected.end)} onClose={() => setViewingCategory(null)} />
-      )}
     </div>
   );
 };

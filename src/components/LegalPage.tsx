@@ -86,8 +86,10 @@ const PrivacyContent = () => (
     <Section title="4. Đăng nhập Google và Apple">
       <p>
         RoFinance chỉ yêu cầu thông tin nhận dạng cơ bản gồm mã tài khoản và email. Chúng tôi
-        không yêu cầu quyền truy cập Gmail, Google Drive, danh bạ, lịch hoặc dữ liệu Apple
-        ngoài phạm vi đăng nhập. Bạn có thể thu hồi quyền truy cập trong phần quản lý tài khoản
+        không yêu cầu quyền truy cập Gmail, danh bạ, lịch hoặc dữ liệu Apple ngoài phạm vi đăng
+        nhập. Riêng khi bạn chọn lưu dữ liệu vào Google Sheet, chúng tôi xin quyền tạo và ghi
+        file do chính RoFinance tạo trong Google Drive của bạn; quyền này không cho phép xem các
+        file khác. Bạn có thể thu hồi quyền truy cập trong phần quản lý tài khoản
         Google hoặc Apple của mình.
       </p>
     </Section>
@@ -105,6 +107,14 @@ const PrivacyContent = () => (
         Chúng tôi sử dụng cookie phiên bảo mật, HttpOnly để duy trì trạng thái đăng nhập.
         Dữ liệu tài khoản được lưu trong PostgreSQL và tách biệt theo mã người dùng. Trình
         duyệt có thể giữ dữ liệu local cũ chỉ để hỗ trợ quá trình chuyển đổi một lần.
+      </p>
+      <p>
+        Nếu bạn chọn lưu vào Google Sheet, sổ thu chi nằm trong Google Drive của bạn. Trình
+        duyệt chỉ giữ tạm các khoản chưa gửi được lên Google, dưới dạng mã hóa, và xóa khi đã
+        gửi xong. Máy chủ RoFinance chuyển tiếp dữ liệu khi đọc và ghi, có thể giữ
+        tạm trong bộ nhớ, và chỉ lưu mã file, email Google cùng quyền ghi đã mã hóa. Thông tin
+        tài khoản, nhân vật và thông báo ngân hàng chờ xác nhận vẫn ở máy chủ. Các bản sao lưu
+        máy chủ tạo trước khi chuyển có thể còn dữ liệu cũ.
       </p>
     </Section>
 

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigationState } from '../hooks/useNavigationState';
 import {
   Building2,
   Edit2,
@@ -18,7 +19,8 @@ import {
   LayoutTemplate,
   X,
 } from 'lucide-react';
-import { BankAccount, Jar, Transaction } from '../types';
+import { BankAccount, Jar, Transaction, SafetyInvestment } from '../types';
+import { SafetyFundSummary } from './SafetyFundSummary';
 import { formatVND } from '../utils/formatters';
 import { getDisplayCurrencyCode } from '../lib/preferences';
 import { CurrencyInput } from './CurrencyInput';
@@ -34,6 +36,8 @@ import {
 } from '../utils/monthlyCycle';
 
 interface JarManagementProps {
+  safetyInvestments?: SafetyInvestment[];
+  onUpdateSafetyInvestment?: (item: SafetyInvestment) => void;
   jars: Jar[];
   bankAccounts: BankAccount[];
   transactions?: Transaction[];
@@ -48,6 +52,8 @@ interface JarManagementProps {
 }
 
 export const JarManagement: React.FC<JarManagementProps> = ({
+  safetyInvestments = [],
+  onUpdateSafetyInvestment,
   jars,
   bankAccounts,
   transactions,
@@ -60,11 +66,11 @@ export const JarManagement: React.FC<JarManagementProps> = ({
   onToggleHideAmounts,
   onOpenJarPlanSelector,
 }) => {
-  const [editingJar, setEditingJar] = useState<Jar | null>(null);
+  const [editingJar, setEditingJar] = useNavigationState<Jar | null>('overlay.editJar', null);
   const [allocationInputMode, setAllocationInputMode] = useState<'percentage' | 'amount'>('percentage');
   const [isSavingJar, setIsSavingJar] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [receivingJar, setReceivingJar] = useState<Jar | null>(null);
+  const [receivingJar, setReceivingJar] = useNavigationState<Jar | null>('overlay.jarQR', null);
   const [selectedAccountId, setSelectedAccountId] = useState('');
   const accountOptions = syncBankAccountsWithJars(jars, bankAccounts, transactions);
 
@@ -315,6 +321,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
 
               {/* Progress Bar & Amounts */}
               <div className="my-6 space-y-2.5">
+                {jar.code === 'SAFE' && <SafetyFundSummary investments={safetyInvestments} onUpdate={onUpdateSafetyInvestment} hidden={isAmountsHidden} />}
                 <div className="flex items-center justify-between text-xs font-bold">
                   <span className="text-zinc-400">Đã chi / Hạn mức:</span>
                   <span className={`font-mono ${isDanger ? 'text-rose-400' : isWarning ? 'text-amber-400' : 'text-zinc-100'}`}>
@@ -333,7 +340,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-400 pt-0.5">
-                  <span className="font-mono">Còn: {formatVND(remaining, isAmountsHidden)}</span>
+                  <span className="font-mono">{jar.code === 'SAFE' ? 'Còn hạn mức: ' : 'Còn: '}{formatVND(remaining, isAmountsHidden)}</span>
 
                   <span
                     className={`px-2.5 py-0.5 rounded-full font-bold text-[10px] uppercase border ${
@@ -471,7 +478,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                     type="number"
                     min="0"
                     step="0.01"
-                    value={editingJar.percentage}
+                    required value={editingJar.percentage}
                     onChange={(e) => {
                       const percentage = Math.max(0, parseFloat(e.target.value) || 0);
                       setEditingJar(setJarCycleAllocation(
@@ -496,7 +503,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                     Số Tiền Hũ {editingJar.name} ({getDisplayCurrencyCode()})
                   </label>
                   <CurrencyInput
-                    value={editingJar.cycleAllocation || 0}
+                    required value={editingJar.cycleAllocation || 0}
                     hideAmount={isAmountsHidden}
                     onValueChange={(value) => {
                       const cycleAllocation = value === '' ? 0 : Math.max(0, value);
@@ -558,7 +565,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
               {selectedAccountId === 'MANUAL' && <><div>
                 <label className="block font-bold text-zinc-300 mb-1">Ngân Hàng Thụ Hưởng</label>
                 <select
-                  value={editingJar.bankCode}
+                  required value={editingJar.bankCode}
                   onChange={(e) => {
                     const bank = BANK_OPTIONS.find((item) => item.code === e.target.value);
                     setEditingJar(bank
@@ -582,7 +589,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                 <label className="block font-bold text-zinc-300 mb-1">Số Tài Khoản</label>
                 <input
                   type="text"
-                  value={editingJar.accountNumber}
+                  required value={editingJar.accountNumber}
                   inputMode="numeric"
                   maxLength={19}
                   onChange={(e) => setEditingJar({
@@ -597,7 +604,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                 <label className="block font-bold text-zinc-300 mb-1">Chủ Tài Khoản</label>
                 <input
                   type="text"
-                  value={editingJar.accountName}
+                  required value={editingJar.accountName}
                   maxLength={100}
                   onChange={(e) => setEditingJar({ ...editingJar, accountName: e.target.value.slice(0, 100) })}
                   className="w-full p-2.5 bg-[#1c1c20] border border-zinc-700 rounded-xl font-medium text-white focus:outline-none focus:border-indigo-500"

@@ -61,6 +61,7 @@ test('salary receipt and grouped bank transfers persist; repeat saves/correction
 test('a single bank account receives full salary; budget-only edits do not move real money', async ({ page }, info) => {
   const light = info.project.name === 'phone-light';
   const { fixture, dialog, save } = await setup(page, light, true);
+  await dialog.locator('#salary-bank-account').selectOption('salary-bank');
   await dialog.locator('#salary-income-amount').fill('7998545'); await save(); await expect(dialog).toBeHidden();
   expect(fixture.finance().bankAccounts[0].balance).toBe(8998545);
   expect(fixture.finance().transactions.filter(t => t.type === 'transfer')).toHaveLength(0);
@@ -84,8 +85,7 @@ test('recording and correcting salary preserves separately recorded personal and
     paymentMethodCode: 'TCB', bankName: 'Techcombank', allocations: [{ jarId: data.jars[0].id, amount: 200000 }] };
   const business = { ...extra, id: 'business-receipt', jarId: '', allocations: undefined, description: 'Synthetic business income', amount: 300000 };
   data.transactions.push(extra, business);
-  await page.reload();
-  await page.getByRole('button', { name: light ? 'Quản lý hũ' : 'Manage jars', exact: true }).click();
+  await page.reload(); // Navigation restores the jar management view.
   await page.getByRole('button', { name: light ? 'Cập Nhật Thu Nhập' : 'Update Income', exact: true }).click();
   await dialog.locator('#salary-bank-account').selectOption('salary-bank');
   await dialog.locator('#salary-income-amount').fill('10000000'); await save(); await expect(dialog).toBeHidden();
@@ -141,8 +141,7 @@ test('untracked salary source credits allocated accounts directly, validates unl
   expect(receipts).toHaveLength(2);
   expect(receipts.every(t => t.type === 'income' && t.salarySource === 'external')).toBe(true);
   expect(receipts.reduce((sum, t) => sum + t.amount, 0)).toBe(10000000);
-  await page.reload();
-  await page.getByRole('button', { name: light ? 'Quản lý hũ' : 'Manage jars', exact: true }).click();
+  await page.reload(); // Navigation restores the jar management view.
   const reopen = () => page.getByRole('button', { name: light ? 'Cập Nhật Thu Nhập' : 'Update Income', exact: true }).click();
   await reopen();
   await expect(dialog.locator('#salary-bank-account')).toHaveValue('');
@@ -168,4 +167,25 @@ test('untracked salary sent to one allocated account is one direct receipt with 
   expect(fixture.finance().transactions.filter(t => t.type === 'transfer')).toHaveLength(0);
   expect(fixture.finance().transactions.filter(t => t.salaryCycleStart)).toHaveLength(1);
   expect(fixture.finance().monthlyIncome).toBe(7998545);
+});
+
+test('the salary account is never preselected; saving requires an explicit choice', async ({ page }, info) => {
+  const light = info.project.name === 'phone-light';
+  const { fixture, dialog, save } = await setup(page, light);
+  await expect(dialog.locator('#salary-bank-account')).toHaveValue('__unselected__');
+  await dialog.locator('#salary-income-amount').fill('10000000');
+  await save();
+  await expect(dialog.getByRole('alert')).toContainText(light ? 'chọn tài khoản nhận lương' : 'Select the account that received the salary');
+  expect(fixture.finance().transactions.some(t => t.salaryCycleStart)).toBe(false);
+  // Correcting the source replaces the old receipt and its transfers.
+  await dialog.locator('#salary-bank-account').selectOption('salary-bank');
+  await save(); await expect(dialog).toBeHidden();
+  await page.getByRole('button', { name: light ? 'Cập Nhật Thu Nhập' : 'Update Income', exact: true }).click();
+  await dialog.locator('#salary-bank-account').selectOption('spending-bank');
+  await save(); await expect(dialog).toBeHidden();
+  const entries = fixture.finance().transactions.filter(t => t.salaryCycleStart);
+  expect(entries).toHaveLength(1);
+  expect(entries[0]).toMatchObject({ type: 'income', bankAccountId: 'spending-bank', amount: 10000000 });
+  expect(fixture.finance().bankAccounts.find(a => a.id === 'salary-bank')?.balance).toBe(1000000);
+  expect(fixture.finance().bankAccounts.find(a => a.id === 'spending-bank')?.balance).toBe(12000000);
 });

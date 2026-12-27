@@ -5,6 +5,7 @@ import { convertVndForDisplay, getRuntimePreferences } from '../lib/preferences'
 import { getCategoryTotals, type AnalyticsCycle } from './analytics';
 import { addNativeExcelCharts, type ExcelChart } from './excelCharts';
 import { isBankOnlyIncome, isBankOnlyExpense, isBankOnlyTransaction } from '../../shared/transactions';
+import { lendingTotals, loanTransactionLabel } from '../../shared/lending';
 
 const escapeHtml = (value: unknown) => String(value ?? '')
   .replace(/&/g, '&amp;')
@@ -95,6 +96,7 @@ export function buildExportReportData(
     totalSpent,
     bankExpenseTotal,
     totalJarSpent: Math.max(0, totalSpent - bankExpenseTotal),
+    totalJarBudgetUsed: reportJars.reduce((sum, jar) => sum + jar.currentSpent, 0),
     totalAllocated: cycle
       ? cycle.budget === null ? null : cycle.budget + archivedCurrentCycleSpent
       : jars.reduce((sum, jar) => sum + jar.targetBudget, 0) + archivedCycleSpent,
@@ -115,7 +117,7 @@ export function buildExcelWorkbook(
 ) {
   const preferences = getRuntimePreferences();
   const currencyLabel = preferences.currency === 'USD' ? 'USD' : '₫';
-  const { reportJars, reportTransactions, income, totalSpent, totalJarSpent, bankExpenseTotal, totalAllocated, period, detailsIncomplete } =
+  const { reportJars, reportTransactions, income, totalSpent, totalJarBudgetUsed, bankExpenseTotal, totalAllocated, period, detailsIncomplete } =
     buildExportReportData(jars, transactions, monthlyIncome, jarRegistry, cycle);
   // 1. Sheet "Báo cáo Hũ Tài Chính"
   const jarsSummaryData = reportJars.map((jar) => {
@@ -129,9 +131,9 @@ export function buildExcelWorkbook(
       'Chủ Tài Khoản': jar.accountName,
       'Tỷ Lệ (%)': jar.percentage === null ? '—' : `${jar.percentage}%`,
       [`Hạn Mức Ngân Sách (${currencyLabel})`]: jar.targetBudget === null ? '' : convertVndForDisplay(jar.targetBudget),
-      [`Thực Tế Đã Chi (${currencyLabel})`]: convertVndForDisplay(jar.currentSpent),
+      [`Hạn Mức Đã Dùng (${currencyLabel})`]: convertVndForDisplay(jar.currentSpent),
       [`Số Tiền Còn Lại (${currencyLabel})`]: jar.remaining === null ? '' : convertVndForDisplay(jar.remaining),
-      'Tỷ Lệ Đã Chi (%)': usagePercent === null ? '—' : `${usagePercent.toFixed(1)}%`,
+      'Tỷ Lệ Đã Dùng (%)': usagePercent === null ? '—' : `${usagePercent.toFixed(1)}%`,
       'Trạng Thái': jar.archivedSpendOnly ? 'ĐÃ LƯU · DƯ ĐÃ CHUYỂN' : usagePercent === null ? 'CHƯA CÓ HẠN MỨC' : usagePercent > 100 ? 'VƯỢT HẠN MỨC' : usagePercent >= 80 ? 'CẢNH BÁO' : 'An Toàn',
     };
   });
@@ -145,10 +147,10 @@ export function buildExcelWorkbook(
     'Chủ Tài Khoản': '-',
     'Tỷ Lệ (%)': '100%',
     [`Hạn Mức Ngân Sách (${currencyLabel})`]: totalAllocated === null ? '' : convertVndForDisplay(totalAllocated),
-    [`Thực Tế Đã Chi (${currencyLabel})`]: convertVndForDisplay(totalJarSpent),
-    [`Số Tiền Còn Lại (${currencyLabel})`]: totalAllocated === null ? '' : convertVndForDisplay(totalAllocated - totalJarSpent),
-    'Tỷ Lệ Đã Chi (%)': totalAllocated === null || totalAllocated <= 0 ? '—' : `${((totalJarSpent / totalAllocated) * 100).toFixed(1)}%`,
-    'Trạng Thái': totalAllocated === null ? 'CHƯA CÓ HẠN MỨC' : totalJarSpent > totalAllocated ? 'VƯỢT HẠN MỨC TỔNG' : 'Trong Ngân Sách',
+    [`Hạn Mức Đã Dùng (${currencyLabel})`]: convertVndForDisplay(totalJarBudgetUsed),
+    [`Số Tiền Còn Lại (${currencyLabel})`]: totalAllocated === null ? '' : convertVndForDisplay(totalAllocated - totalJarBudgetUsed),
+    'Tỷ Lệ Đã Dùng (%)': totalAllocated === null || totalAllocated <= 0 ? '—' : `${((totalJarBudgetUsed / totalAllocated) * 100).toFixed(1)}%`,
+    'Trạng Thái': totalAllocated === null ? 'CHƯA CÓ HẠN MỨC' : totalJarBudgetUsed > totalAllocated ? 'VƯỢT HẠN MỨC TỔNG' : 'Trong Ngân Sách',
   });
 
   // 2. Sheet "Lịch Sử Giao Dịch"
@@ -167,7 +169,7 @@ export function buildExcelWorkbook(
     transactionsData.push({
       'Mã Giao Dịch': tx.id,
       'Ngày': formatDateVI(tx.date),
-      'Loại': tx.type === 'income' ? 'Thu nhập' : tx.type === 'expense' ? 'Chi tiêu' : 'Chuyển tiền',
+      'Loại': loanTransactionLabel(tx) || (tx.type === 'income' ? 'Thu nhập' : tx.type === 'expense' ? 'Chi tiêu' : 'Chuyển tiền'),
       'Hũ Tài Chính': isBankOnlyTransaction(tx) ? (isBankOnlyExpense(tx) ? 'Ngoài hũ' : 'Không phân bổ') : jar ? `${jar.name} (${jar.code})` : 'Chưa phân loại',
       'Danh Mục': category,
       [`Số Tiền (${currencyLabel})`]: convertVndForDisplay(tx.amount),
@@ -202,12 +204,16 @@ export function buildExcelWorkbook(
         : 'Đầy đủ theo dữ liệu hiện có.',
     },
     { 'Thông tin': 'Dòng tiền ròng', 'Giá trị': convertVndForDisplay(income - totalSpent) },
+    { 'Thông tin': 'Gốc cho vay (không tính vào chi)', 'Giá trị': convertVndForDisplay(lendingTotals(reportTransactions).lent) },
+    { 'Thông tin': 'Gốc thu hồi (không tính vào thu)', 'Giá trị': convertVndForDisplay(lendingTotals(reportTransactions).recovered) },
+    { 'Thông tin': 'Lãi cho vay đã nhận (đã nằm trong tổng thu)', 'Giá trị': convertVndForDisplay(lendingTotals(reportTransactions).interest) },
+    { 'Thông tin': 'Dòng tiền cho vay ròng', 'Giá trị': convertVndForDisplay(lendingTotals(reportTransactions).net) },
   ]);
   const wsJars = XLSX.utils.json_to_sheet(jarsSummaryData);
   const wsTx = XLSX.utils.json_to_sheet(transactionsData);
   const currencyNumberFormat =
     preferences.currency === 'USD' ? '$#,##0.00' : '#,##0 [$₫-vi-VN]';
-  for (const address of ['B3', 'B4', 'B5', 'B7']) {
+  for (const address of Object.keys(wsOverview).filter(address => /^B\d+$/.test(address))) {
     const cell = wsOverview[address];
     if (cell && typeof cell.v === 'number') {
       cell.t = 'n';
@@ -353,7 +359,7 @@ export function exportToPDFPrint(
 ) {
   const printWindow = window.open('', '_blank', 'width=900,height=800');
   if (!printWindow) return;
-  const { reportJars, reportTransactions, income, totalSpent, totalJarSpent, bankExpenseTotal, totalAllocated, period, detailsIncomplete } =
+  const { reportJars, reportTransactions, income, totalSpent, totalJarBudgetUsed: totalJarSpent, bankExpenseTotal, totalAllocated, period, detailsIncomplete } =
     buildExportReportData(jars, transactions, monthlyIncome, jarRegistry, cycle);
   const nowStr = new Date().toLocaleDateString('vi-VN');
 
@@ -485,11 +491,11 @@ export function exportToPDFPrint(
               return `
               <tr>
                 <td>${formatDateVI(tx.date)}</td>
-                <td>${tx.type === 'income' ? 'Thu nhập' : tx.type === 'expense' ? 'Chi tiêu' : 'Chuyển tiền'}</td>
+                <td>${loanTransactionLabel(tx) || (tx.type === 'income' ? 'Thu nhập' : tx.type === 'expense' ? 'Chi tiêu' : 'Chuyển tiền')}</td>
                 <td>${escapeHtml(isBankOnlyTransaction(tx) ? (isBankOnlyExpense(tx) ? 'Ngoài hũ' : 'Không phân bổ') : jar ? jar.name : '-')}</td>
                 <td>${escapeHtml(tx.category)}</td>
                 <td class="text-right" style="font-weight: 600; color: ${tx.type === 'income' ? '#16a34a' : '#dc2626'};">
-                  ${tx.type === 'income' ? '+' : '-'}${formatVND(tx.amount)}
+                  ${tx.type === 'income' || tx.loanComponent === 'principal' ? '+' : '-'}${formatVND(tx.amount)}
                 </td>
                 <td>${escapeHtml(tx.bankName || jar?.bankName || '-')}</td>
                 <td>${escapeHtml(tx.description)}</td>

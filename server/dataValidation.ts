@@ -5,6 +5,10 @@ import {
 } from '../shared/banks';
 import { CUSTOM_JAR_PLAN_ID, findJarPlan, JAR_PLAN_DEFINITIONS } from '../src/constants/jarPlans';
 import { isBankOnlyIncome, isBankOnlyExpense, isBankTransfer } from '../shared/transactions';
+import { validateSafetyInvestmentCashflow } from '../src/utils/safetyInvestments';
+import type { SafetyInvestment } from '../src/types';
+import { validateCryptoPurchases } from './cryptoValidation';
+import { isLoanPrincipal, validateLendingData } from '../shared/lending';
 
 type DataRecord = Record<string, unknown>;
 
@@ -240,6 +244,17 @@ function validateTransactions(
         destinationBankCode: destination.bankCode, recipientAccount: destination.accountNumber });
       continue;
     }
+    if (rawTransaction.loanId !== undefined || rawTransaction.loanEventId !== undefined || rawTransaction.loanComponent !== undefined) {
+      const account = bankAccounts.find(item => item.id === rawTransaction.bankAccountId);
+      if ((rawTransaction.bankAccountId !== undefined && !account) ||
+        (rawTransaction.jarId !== '' && !jarById.has(String(rawTransaction.jarId))) ||
+        !hasSafeText(rawTransaction.category, 100) || !hasSafeText(rawTransaction.description, 500) || !isDateKey(rawTransaction.date) ||
+        (rawTransaction.paymentMethodCode !== undefined && rawTransaction.paymentMethodCode !== (account?.bankCode || 'CASH'))) return { error: 'Tài khoản, hũ hoặc giao dịch cho vay không hợp lệ.' };
+      if (rawTransaction.jarId && !activeJarIds.has(String(rawTransaction.jarId)) &&
+        JSON.stringify(existingById.get(rawTransaction.id)) !== JSON.stringify(rawTransaction)) return { error: 'Không thể tạo hoặc sửa giao dịch trong hũ đã lưu trữ' };
+      value.push({ ...rawTransaction, amount, paymentMethodCode: account?.bankCode || 'CASH', bankName: account?.bankName || 'Tiền mặt' });
+      continue;
+    }
     if (rawTransaction.bankAccountId !== undefined) {
       const account = bankAccounts.find((item) => item.id === rawTransaction.bankAccountId);
       const isBankIncome = isBankOnlyIncome(rawTransaction);
@@ -386,7 +401,7 @@ function validateTransactions(
   );
   for (const existing of existingById.values()) {
     const referencesArchivedJar =
-      (!isBankOnlyIncome(existing) && !isBankOnlyExpense(existing) && !isBankTransfer(existing) && !activeJarIds.has(existing.jarId as string)) ||
+      (!isBankOnlyIncome(existing) && !isBankOnlyExpense(existing) && !isBankTransfer(existing) && !(existing.loanId && existing.jarId === '') && !activeJarIds.has(existing.jarId as string)) ||
       (typeof existing.transferToJarId === 'string' && !activeJarIds.has(existing.transferToJarId));
     if (referencesArchivedJar) {
       const submitted = rawById.get(existing.id);
@@ -440,6 +455,7 @@ function validateOtherOptionFields(data: DataRecord, jars: DataRecord[]) {
     )) return 'Sàn giao dịch tiền mã hóa không hợp lệ';
   }
   if (data.safetyInvestments !== undefined) {
+    const safetyToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     const safetyInvestmentIds = new Set<string>();
     if (!Array.isArray(data.safetyInvestments) || data.safetyInvestments.length > 1000 ||
       data.safetyInvestments.some((item) => {
@@ -453,27 +469,27 @@ function validateOtherOptionFields(data: DataRecord, jars: DataRecord[]) {
           item.annualInterestRate < 0 || item.annualInterestRate > 1000 ||
           !isDateKey(item.startDate) || !isDateKey(item.maturityDate) ||
           item.startDate > item.maturityDate ||
-          !hasSafeText(item.notes ?? '', 1000, true)) return true;
+          !hasSafeText(item.notes ?? '', 1000, true) ||
+          (item.includedInSafetyFund !== undefined && typeof item.includedInSafetyFund !== 'boolean')) return true;
         safetyInvestmentIds.add(item.id as string);
-        if (item.withdrawals === undefined) return false;
-        if (!Array.isArray(item.withdrawals) || item.withdrawals.length > 1000) return true;
         const ids = new Set<string>();
-        let withdrawn = 0;
-        for (const withdrawal of item.withdrawals) {
-          if (!isRecord(withdrawal) || !hasSafeText(withdrawal.id, 100) ||
-            ids.has(withdrawal.id as string) ||
-            typeof withdrawal.amount !== 'number' || !Number.isFinite(withdrawal.amount) ||
-            withdrawal.amount <= 0 || withdrawal.amount > 1_000_000_000_000_000 ||
-            !isDateKey(withdrawal.date) || withdrawal.date < item.startDate ||
-            withdrawal.date > new Date().toISOString().slice(0, 10) ||
-            !hasSafeText(withdrawal.notes ?? '', 500, true) ||
-            typeof withdrawal.createdAt !== 'string' ||
-            !Number.isFinite(Date.parse(withdrawal.createdAt))) return true;
-          ids.add(withdrawal.id as string);
-          withdrawn += withdrawal.amount as number;
+        for (const history of [item.deposits, item.withdrawals]) {
+          if (history === undefined) continue;
+          if (!Array.isArray(history) || history.length > 1000) return true;
+          for (const movement of history) {
+            if (!isRecord(movement) || !hasSafeText(movement.id, 100) ||
+              ids.has(movement.id as string) ||
+              typeof movement.amount !== 'number' || !Number.isFinite(movement.amount) ||
+              movement.amount <= 0 || movement.amount > 1_000_000_000_000_000 ||
+              !isDateKey(movement.date) || movement.date < item.startDate || movement.date > safetyToday ||
+              !hasSafeText(movement.notes ?? '', 500, true) ||
+              typeof movement.createdAt !== 'string' || !Number.isFinite(Date.parse(movement.createdAt))) return true;
+            ids.add(movement.id as string);
+          }
         }
-        return withdrawn > (item.principalAmount as number);
-      })) return 'Dữ liệu khoản gửi hoặc lịch sử rút quỹ an toàn không hợp lệ';
+        try { validateSafetyInvestmentCashflow(item as unknown as SafetyInvestment); } catch { return true; }
+        return false;
+      })) return 'Dữ liệu khoản gửi hoặc lịch sử nạp/rút quỹ an toàn không hợp lệ';
   }
   if (data.debtItems !== undefined) {
     if (!Array.isArray(data.debtItems) || data.debtItems.some((debt) => !isRecord(debt) ||
@@ -595,6 +611,11 @@ export function validateAndNormalizeUserData(
     accountsResult.value,
   );
   if (!transactionsResult.value) return { error: transactionsResult.error };
+  const cryptoError = validateCryptoPurchases(data.cryptoAssets, transactionsResult.value, allJars, accountsResult.value, existingData.cryptoAssets);
+  if (cryptoError) return { error: cryptoError };
+  const lendingError = validateLendingData(data.loans, transactionsResult.value, allJars, accountsResult.value, existingData.loans, existingData.transactions);
+  if (lendingError) return { error: lendingError };
+  result.loans = data.loans ?? [];
   const bankTotals = new Map<string, number>();
   for (const transaction of transactionsResult.value.filter(t => isBankOnlyIncome(t) || isBankOnlyExpense(t))) {
     const key = `${transaction.type}:${transaction.bankAccountId}`;
@@ -608,6 +629,7 @@ export function validateAndNormalizeUserData(
   const previousAccounts = Array.isArray(existingData.bankAccounts) ? existingData.bankAccounts.filter(isRecord) : [];
   const previousTransactions = Array.isArray(existingData.transactions) ? existingData.transactions.filter(isRecord) : [];
   const net = (items: DataRecord[], id: unknown) => items.reduce((sum, t) => {
+    if (isLoanPrincipal(t)) return sum + (t.bankAccountId === id ? (t.loanComponent === 'disbursement' ? -Number(t.amount) : Number(t.amount)) : 0);
     if (isBankTransfer(t)) return sum + (t.transferToBankAccountId === id ? Number(t.amount) : 0) - (t.bankAccountId === id ? Number(t.amount) : 0);
     return sum + (t.bankAccountId === id && (t.type === 'income' || t.type === 'expense')
       ? (t.type === 'expense' ? -Number(t.amount) : Number(t.amount)) : 0);

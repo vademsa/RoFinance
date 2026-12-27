@@ -56,6 +56,7 @@ test('bank expenses save, edit, move accounts/backdate and delete without touchi
   await page.locator('select').filter({ has: page.locator('option[value="CURRENT_CYCLE"]') }).selectOption('ALL');
   await expect(row.getByRole('button').last()).toBeEnabled();
   await row.getByRole('button').last().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: /^(Delete transaction|Xóa giao dịch)$/ }).click();
   await expect.poll(() => fixture.finance().transactions.some(t => t.description === 'Business purchase')).toBe(false);
   await expect.poll(() => fixture.finance().bankAccounts.find(a => a.id === 'bank-business')?.balance).toBe(1000000);
   expect(fixture.finance().monthlySummaries.find(s => s.cycleStart === previous)?.expense).toBe(0);

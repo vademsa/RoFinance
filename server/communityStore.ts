@@ -8,6 +8,7 @@ import { createJarPlanSnapshot, getJarConfigurationSignature, switchJarPlan } fr
 import { syncBankAccountsWithJars } from '../src/utils/bankAccounts';
 import { CharacterError, grantEngagementReward, requireKeys, syncCharacterForSavedFinance, validateRequestId } from './characterStore';
 import { validateAndNormalizeUserData } from './dataValidation';
+import { appBooks, type FinanceBooks } from './financeStorage';
 
 interface PlanRow { id: string; owner_id: string; design: CommunityDesign; active: boolean; adoption_count?: string }
 export function publicCommunityPlan(row: PlanRow, viewer: string): CommunityPlan {
@@ -31,7 +32,7 @@ export function prepareCommunityFinance(data: Partial<LocalAppData>, plan: { id:
     bankAccounts: syncBankAccountsWithJars(result.activeJars, data.bankAccounts || [], data.transactions || []) };
 }
 export class CommunityStore {
-  constructor(private pool: Pool) {}
+  constructor(private pool: Pool, private books: FinanceBooks = appBooks) {}
   async list(owner: string, query: unknown) {
     const q = requireKeys(query, ['page', 'mine']);
     if (q.page !== undefined && (typeof q.page !== 'string' || !/^[1-9]\d{0,4}$/.test(q.page)) || q.mine !== undefined && q.mine !== 'true') throw new CharacterError('INVALID_INPUT');
@@ -83,22 +84,21 @@ export class CommunityStore {
       // Sort actual lock keys, including hash collisions, to prevent reciprocal-adoption deadlocks.
       const locks = await db.query('SELECT DISTINCT hashtext(v)::bigint AS key FROM unnest($1::text[]) v ORDER BY key', [[owner, author]]);
       for (const lock of locks.rows) await db.query('SELECT pg_advisory_xact_lock($1::bigint)', [lock.key]);
-      const finance = await db.query<{ data: Partial<LocalAppData>; revision: string }>('SELECT data,revision FROM user_data WHERE user_id=$1 FOR UPDATE', [owner]);
+      const finance = await this.books.read(db, owner);
       const receipt = await db.query('SELECT plan_id,rewarded FROM community_plan_actions WHERE user_id=$1 AND request_id=$2', [owner, requestId]);
       if (receipt.rows[0]) {
         if (receipt.rows[0].plan_id !== planId) throw new CharacterError('REQUEST_ID_CONFLICT', 409);
         await db.query('COMMIT');
-        return { revision: finance.rows[0]?.revision || '0', creatorRewardGranted: receipt.rows[0].rewarded };
+        return { revision: finance.revision, creatorRewardGranted: receipt.rows[0].rewarded };
       }
       const row = (await db.query<PlanRow>('SELECT * FROM community_jar_plans WHERE id=$1 FOR UPDATE', [planId])).rows[0];
       if (!row.active) throw new CharacterError('PLAN_NOT_FOUND', 404);
-      const revision = finance.rows[0]?.revision || '0';
+      const revision = finance.revision;
       if (revision !== input.expectedRevision) throw new CharacterError('STALE_FINANCE', 409);
-      const data = finance.rows[0]?.data || {};
+      const data = (finance.data || {}) as Partial<LocalAppData>;
       const next = prepareCommunityFinance(data, { id: planId, design: validateCommunityDesign(row.design) });
       const validation = validateAndNormalizeUserData(next, data as Record<string, unknown>);
       if (!validation.value) throw new CharacterError('PLAN_FINANCE_CONFLICT', 409);
-      const saved = await db.query<{ revision: string }>(`INSERT INTO user_data (user_id,data,revision) VALUES ($1,$2,1) ON CONFLICT (user_id) DO UPDATE SET data=EXCLUDED.data,revision=user_data.revision+1,updated_at=NOW() RETURNING revision`, [owner, JSON.stringify(validation.value)]);
       await syncCharacterForSavedFinance(db, owner, validation.value);
       let rewarded = false;
       if (owner !== author) {
@@ -106,8 +106,9 @@ export class CommunityStore {
         if (adoption.rowCount) rewarded = await grantEngagementReward(db, author, 'adoption', `${planId}:${owner}`);
       }
       await db.query('INSERT INTO community_plan_actions (user_id,request_id,plan_id,rewarded) VALUES ($1,$2,$3,$4)', [owner, requestId, planId, rewarded]);
+      const savedRevision = await this.books.write(db, owner, validation.value);
       await db.query('COMMIT');
-      return { revision: saved.rows[0].revision, creatorRewardGranted: rewarded };
+      return { revision: savedRevision, creatorRewardGranted: rewarded };
     } catch (e) { await db.query('ROLLBACK'); throw e; } finally { db.release(); }
   }
 }

@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { X, Plus, AlertTriangle, AlertCircle, ArrowUpRight, ArrowDownLeft, RefreshCw, Calendar, Tag, Building2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { X, Plus, AlertTriangle, AlertCircle, ArrowUpRight, ArrowDownLeft, RefreshCw, Calendar, Tag, Building2, Sparkles } from 'lucide-react';
 import { BankAccount, Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
 import { isBankOnlyIncome, isBankOnlyExpense } from '../../shared/transactions';
 import { formatVND } from '../utils/formatters';
-import { getDisplayCurrencyCode } from '../lib/preferences';
+import { getDisplayCurrencyCode, getRuntimePreferences } from '../lib/preferences';
 import { CurrencyInput } from './CurrencyInput';
 import {
   getFinancialCycleStart,
@@ -22,13 +22,21 @@ import {
   PAYMENT_METHOD_OPTIONS,
 } from '../../shared/banks';
 import { getDynamicAmountSuggestions } from '../utils/amountSuggestions';
+import { getJarTransactionAccountId } from '../utils/bankAccounts';
+import { getTransactionJarMaximum } from '../utils/transactionForm';
+import { suggestExpenseCategory } from '../utils/categorySuggestion';
+import { getEntryDefaults, getFrequentCategories } from '../utils/simpleMode';
+import { localizeText } from './TranslationLayer';
 const EMPTY_BANK_ACCOUNTS: BankAccount[] = [];
+const EMPTY_TRANSACTIONS: Transaction[] = [];
 
 interface TransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
   jars: Jar[];
   bankAccounts?: BankAccount[];
+  /** History used to suggest a category from the user's own habits. */
+  transactions?: Transaction[];
   onAddTransaction: (newTx: Omit<Transaction, 'id'>) => boolean | void;
   onUpdateTransaction: (id: string, transaction: Omit<Transaction, 'id'>) => boolean | void;
   customCategories: TransactionCategory[];
@@ -41,6 +49,8 @@ interface TransactionModalProps {
   initialType?: 'expense' | 'income';
   editingTransaction?: Transaction | null;
   isAmountsHidden?: boolean;
+  /** New expenses ask only for amount and category until details are opened. */
+  quickEntry?: boolean;
 }
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
@@ -48,6 +58,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   onClose,
   jars,
   bankAccounts = EMPTY_BANK_ACCOUNTS,
+  transactions = EMPTY_TRANSACTIONS,
   onAddTransaction,
   onUpdateTransaction,
   customCategories,
@@ -60,17 +71,32 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   initialType = 'expense',
   editingTransaction,
   isAmountsHidden = false,
+  quickEntry = false,
 }) => {
   const [type, setType] = useState<'expense' | 'income' | 'transfer'>('expense');
   const [amount, setAmount] = useState<number>(0);
   const [amountError, setAmountError] = useState('');
   const [dateError, setDateError] = useState('');
   const [jarId, setJarId] = useState<string>(jars[0]?.id || '');
-  const [categorySelection, setCategorySelection] = useState<Pick<TransactionCategory, 'name' | 'icon'> & { id?: string }>({ name: 'Ăn sáng', icon: 'utensils' });
-  const category = categorySelection.name;
+  const [chosenCategory, setCategorySelection] = useState<Pick<TransactionCategory, 'name' | 'icon'> & { id?: string }>({ name: 'Ăn sáng', icon: 'utensils' });
+  const [isCategoryManual, setIsCategoryManual] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [isPickingOther, setIsPickingOther] = useState(false);
+  const [categoryError, setCategoryError] = useState('');
+  const [openedAt, setOpenedAt] = useState(() => new Date());
   const selectCategory = (next?: TransactionCategory, fallback = 'Khác') => setCategorySelection({ name: next?.name || fallback, id: next?.id, icon: next?.icon || 'tag' });
   const [date, setDate] = useState<string>(toLocalDateKey(new Date()));
   const [description, setDescription] = useState<string>('');
+  const suggestion = useMemo(() => isOpen && !editingTransaction && type === 'expense'
+    ? suggestExpenseCategory({ amount, date, transactions, now: openedAt,
+        categories: getTransactionCategories('expense', undefined, customCategories) })
+    : null, [isOpen, editingTransaction, type, amount, date, transactions, openedAt, customCategories]);
+  // A suggestion only stands in for the default; it never replaces the user's own choice.
+  const appliedSuggestion = isCategoryManual ? null : suggestion;
+  const categorySelection = appliedSuggestion
+    ? { name: appliedSuggestion.category.name, id: appliedSuggestion.category.id, icon: appliedSuggestion.category.icon }
+    : chosenCategory;
+  const category = categorySelection.name;
   const [paymentMethodCode, setPaymentMethodCode] = useState<string>(CASH_PAYMENT_METHOD.code);
   const [incomeJarIds, setIncomeJarIds] = useState<string[]>([]);
   const [incomeDestination, setIncomeDestination] = useState<'jars' | 'bank'>('jars');
@@ -78,15 +104,26 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [receivingAccountId, setReceivingAccountId] = useState('');
   const [personalAccountId, setPersonalAccountId] = useState('CASH');
   const [transferToJarId, setTransferToJarId] = useState<string>(jars[1]?.id || '');
+  const selectJarAccount = (selected: Jar[]) => {
+    const linkedId = getJarTransactionAccountId(selected, bankAccounts);
+    // An unconfigured jar has no authority to replace an actual account choice.
+    setPersonalAccountId(current => linkedId === 'CASH' ? current : linkedId);
+  };
+
+  const isQuick = quickEntry && !editingTransaction && type === 'expense' && !detailsOpen;
 
   useEffect(() => {
     if (!isOpen) return;
     const nextType = editingTransaction?.type || initialType;
     setType(nextType);
+    setOpenedAt(new Date());
+    setIsCategoryManual(false);
+    setDetailsOpen(false);
+    setIsPickingOther(false);
+    setCategoryError('');
     setIncomeDestination(editingTransaction && isBankOnlyIncome(editingTransaction) ? 'bank' : 'jars');
     setExpenseDestination(editingTransaction && isBankOnlyExpense(editingTransaction) ? 'bank' : 'jar');
     setReceivingAccountId(editingTransaction?.bankAccountId || bankAccounts[0]?.id || '');
-    setPersonalAccountId(editingTransaction?.bankAccountId || (editingTransaction && editingTransaction.paymentMethodCode !== 'CASH' ? 'LEGACY' : 'CASH'));
     setAmount(editingTransaction?.amount || 0);
     setAmountError('');
     setDateError('');
@@ -111,6 +148,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       ?.map((allocation) => allocation.jarId)
       .filter((id) => eligibleIds.has(id));
     setIncomeJarIds(editableAllocationIds?.length ? editableAllocationIds : initialJar ? [initialJar.id] : []);
+    setPersonalAccountId(editingTransaction
+      ? editingTransaction.bankAccountId || (editingTransaction.paymentMethodCode && editingTransaction.paymentMethodCode !== 'CASH' ? 'LEGACY' : 'CASH')
+      : getJarTransactionAccountId(initialJar ? [initialJar] : [], bankAccounts));
     const destination = jars.find((jar) => jar.id === editingTransaction?.transferToJarId)
       || jars.find((jar) => jar.id !== initialJar?.id);
     if (destination) setTransferToJarId(destination.id);
@@ -127,6 +167,40 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       id: editingTransaction?.categoryId || initialCategory?.id,
       icon: editingTransaction?.categoryIcon || initialCategory?.icon || 'tag' });
   }, [editingTransaction, initialJarId, initialDate, initialType, isOpen, jars, monthlySummaries, resetDay, bankAccounts]);
+
+  const hasQuickCategory = isCategoryManual || Boolean(appliedSuggestion);
+  const frequentCategories = useMemo(() => isOpen && quickEntry
+    ? getFrequentCategories(transactions, getTransactionCategories('expense', undefined, customCategories), 7) : [],
+  [isOpen, quickEntry, transactions, customCategories]);
+
+  // Quick entry files a category where it was filed last time. A jar chosen by
+  // the user (opened from its card, or in details) is never replaced.
+  useEffect(() => {
+    if (!isOpen || !isQuick || !hasQuickCategory || initialJarId) return;
+    const isHistoricalDate = date < toLocalDateKey(getFinancialCycleStart(new Date(), resetDay));
+    const eligibleIds = isHistoricalDate ? getBackdatableJarIds(getHistoricalSummaryForDate(monthlySummaries, date, resetDay)) : null;
+    const eligibleJars = eligibleIds ? jars.filter((jar) => eligibleIds.has(jar.id)) : jars;
+    const known = getEntryDefaults(categorySelection, transactions, eligibleJars, bankAccounts);
+    if (known?.destination === 'bank') {
+      setExpenseDestination('bank');
+      setReceivingAccountId(known.accountId);
+      return;
+    }
+    const defaultJarCode = getTransactionCategories('expense', undefined, customCategories)
+      .find((item) => item.id === categorySelection.id)?.jarCode;
+    const jar = eligibleJars.find((item) => item.id === known?.jarId)
+      || eligibleJars.find((item) => item.code === defaultJarCode) || eligibleJars[0];
+    if (!jar) return;
+    setExpenseDestination('jar');
+    setJarId(jar.id);
+    setPersonalAccountId(known?.accountId || getJarTransactionAccountId([jar], bankAccounts));
+  }, [isOpen, isQuick, hasQuickCategory, initialJarId, categorySelection.id, categorySelection.name, date, jars, bankAccounts, transactions, customCategories, monthlySummaries, resetDay]);
+
+  // Errors about the date, jar or account belong to fields that quick entry hides.
+  useEffect(() => { if (dateError) setDetailsOpen(true); }, [dateError]);
+  useEffect(() => {
+    if (isOpen && isQuick) document.getElementById('transaction-amount')?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -148,6 +222,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const bankOnlyExpense = type === 'expense' && expenseDestination === 'bank';
   const receivingAccount = bankAccounts.find((account) => account.id === receivingAccountId);
   const personalAccount = bankAccounts.find(account => account.id === personalAccountId);
+  const isEnglish = getRuntimePreferences().language === 'en';
+  const t = (vi: string, en: string) => isEnglish ? en : vi;
+  const maximum = getTransactionJarMaximum(selectedJar, date, resetDay, monthlySummaries, editingTransaction);
+  const showJarMaximum = type === 'transfer' || type === 'expense' && !bankOnlyExpense;
+  const actualAccount = bankOnly || bankOnlyExpense ? receivingAccount : personalAccount;
+  const accountLabel = (account: BankAccount, includeHolder = false) =>
+    `${account.bankName} · ${account.accountNumber}${includeHolder ? ` · ${account.accountHolder}` : ''} · ${t('Số dư', 'Balance')}: ${formatVND(account.balance, isAmountsHidden)}${account.balanceReconciled === false ? ` · ${t('Chưa đối soát', 'Unreconciled')}` : ''}`;
+  const balanceHint = type !== 'transfer' && actualAccount ? <p data-transaction-account-balance data-no-translate="true"
+    className="transaction-account-balance rounded-xl border border-zinc-700 bg-[#121214] px-3 py-2 text-xs text-zinc-200">
+    {t('Số dư tài khoản hiện tại', 'Current account balance')}: <strong className="font-mono">{formatVND(actualAccount.balance, isAmountsHidden)}</strong>
+    <span className="mt-1 block text-[11px]">{actualAccount.balanceReconciled === false
+      ? t('Chưa đối soát số dư thực. Đây không phải hạn mức hũ.', 'Not reconciled against the bank yet. This is not a jar budget.')
+      : t('Theo sổ tài khoản đã ghi nhận, không phải hạn mức hũ.', 'From the recorded account ledger, not the jar budget.')}</span>
+  </p> : null;
   const categories = getTransactionCategories(
     type === 'income' ? 'income' : 'expense',
     bankOnly || bankOnlyExpense ? undefined : selectedJar?.code,
@@ -168,6 +256,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     e.preventDefault();
     if (amount <= 0) {
       setAmountError('Vui lòng nhập số tiền lớn hơn 0.');
+      return;
+    }
+    if (isQuick && !hasQuickCategory) {
+      setCategoryError(t('Hãy chọn một danh mục.', 'Choose a category.'));
       return;
     }
     const belongsToCurrentCycle = isDateInCycle(date, currentCycleStart, currentCycleEnd);
@@ -292,7 +384,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form data-transaction-form onSubmit={handleSubmit} className="p-6 space-y-5">
           {/* Type Selector Tabs */}
           <div className="grid grid-cols-3 gap-2 bg-[#121214] p-1.5 rounded-2xl border border-zinc-800">
             <button
@@ -301,6 +393,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 setType('expense');
                 setDateError('');
                 setExpenseDestination('jar');
+                if (type !== 'expense') selectJarAccount(selectedJar ? [selectedJar] : []);
                 if (isPreviousCycleDate && !previousCycleJarIds.has(jarId) && previousCycleJars[0]) {
                   setJarId(previousCycleJars[0].id);
                 }
@@ -320,6 +413,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               type="button"
               onClick={() => {
                 setType('income');
+                if (type !== 'income') selectJarAccount(incomeJars.filter(jar => incomeJarIds.includes(jar.id)));
                 setDateError('');
                 if (isPreviousCycleDate) {
                   const retainedIds = incomeJarIds.filter((id) => previousCycleJarIds.has(id));
@@ -390,9 +484,19 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </span>
             </div>
 
+            {showJarMaximum && !isQuick && <div data-no-translate="true" className="flex items-center justify-between gap-3">
+              <p id="transaction-max-hint" className="min-w-0 text-xs text-zinc-300">
+                {t('Hạn mức hũ còn khả dụng', 'Remaining jar budget')}: <strong className="font-mono">{maximum === null ? '—' : formatVND(maximum, isAmountsHidden)}</strong>
+              </p>
+              <button id="transaction-max" type="button" disabled={maximum === null || maximum <= 0}
+                aria-label={t('Điền toàn bộ hạn mức hũ còn khả dụng', 'Use the full remaining jar budget')} aria-describedby="transaction-max-hint"
+                onClick={() => { if (maximum !== null && maximum > 0) { setAmount(maximum); setAmountError(''); } }}
+                className="min-h-11 shrink-0 cursor-pointer rounded-xl border border-indigo-500/40 bg-indigo-500/10 px-4 text-sm font-bold text-indigo-200 transition-colors hover:bg-indigo-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40">Max</button>
+            </div>}
+
             {amountError && <p role="alert" className="text-[11px] font-semibold text-rose-400">{amountError}</p>}
 
-            {!isAmountsHidden && amountSuggestions.length > 0 && (
+            {!isAmountsHidden && amountSuggestions.length > 0 && !(isQuick && amount >= 1000) && (
               <div className="pt-1" aria-label="Gợi ý số tiền theo giá trị đang nhập">
                 <div className="mb-1.5 text-[10px] font-semibold text-zinc-500">Gợi ý theo số đang nhập</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -415,11 +519,44 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
           </div>
 
+          {isQuick && <div data-quick-entry data-no-translate="true" className="space-y-3">
+            <p id="quick-category-label" className="text-sm font-bold text-zinc-200">{t('Chi cho việc gì?', 'What was it for?')}</p>
+            <div role="group" aria-labelledby="quick-category-label" className="flex flex-wrap gap-2">
+              {(hasQuickCategory && !frequentCategories.some((item) => item.id === categorySelection.id)
+                ? [{ ...categorySelection, id: categorySelection.id || categorySelection.name, isCustom: categorySelection.id?.startsWith('custom-') }, ...frequentCategories.slice(0, -1)]
+                : frequentCategories).map((item) => {
+                const selected = hasQuickCategory && item.id === (categorySelection.id || categorySelection.name);
+                return <button key={item.id} type="button" aria-pressed={selected}
+                  onClick={() => { const next = categories.find((option) => option.id === item.id); if (next) { setIsCategoryManual(true); selectCategory(next); } setCategoryError(''); setIsPickingOther(false); }}
+                  className={'inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ' +
+                    (selected ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-zinc-700 bg-[#121214] text-zinc-200 hover:bg-zinc-800')}>
+                  <CategoryIcon name={item.icon} className="h-4 w-4 shrink-0" />{item.isCustom ? item.name : localizeText(item.name, isEnglish ? 'en' : 'vi')}
+                </button>;
+              })}
+              <button type="button" aria-expanded={isPickingOther} onClick={() => setIsPickingOther((value) => !value)}
+                className="inline-flex min-h-11 cursor-pointer items-center rounded-full border border-dashed border-zinc-600 px-3.5 text-sm font-semibold text-indigo-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{t('Mục khác…', 'More…')}</button>
+            </div>
+            {isPickingOther && <CategoryPicker required key="quick" categories={categories} customCategories={customCategories}
+              value={category} valueId={categorySelection.id} valueIcon={categorySelection.icon} type="expense"
+              onChange={(next) => { setIsCategoryManual(true); selectCategory(next); setCategoryError(''); setIsPickingOther(false); }}
+              onAddCategory={onAddCategory} onUpdateCategory={onUpdateCategory} />}
+            {categoryError && <p role="alert" className="text-xs font-semibold text-rose-400">{categoryError}</p>}
+            {appliedSuggestion && <p role="status" data-category-suggestion className="flex items-start gap-1.5 text-xs text-indigo-300">
+              <Sparkles className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{t('Chọn sẵn theo thói quen của bạn vào giờ này.', 'Preselected from your habits at this time of day.')}</p>}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-[#121214] px-4 py-3">
+              <p data-quick-summary className="min-w-0 break-words text-xs leading-relaxed text-zinc-400">
+                {(bankOnlyExpense ? [t('Ngoài hũ', 'Outside jars'), receivingAccount?.bankName] : [selectedJar && localizeText(selectedJar.name, isEnglish ? 'en' : 'vi'), personalAccount?.bankName || t('Tiền mặt', 'Cash')])
+                  .concat(date === todayKey ? t('Hôm nay', 'Today') : date.split('-').reverse().join('/')).filter(Boolean).join(' · ')}</p>
+              <button type="button" onClick={() => { if (appliedSuggestion) { selectCategory(appliedSuggestion.category); setIsCategoryManual(true); } setDetailsOpen(true); }}
+                className="min-h-11 shrink-0 cursor-pointer rounded-xl px-2 text-xs font-bold text-indigo-300 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{t('Thêm chi tiết', 'More details')}</button>
+            </div>
+          </div>}
+
           {/* Jar / Bank Selection */}
-          {type === 'income' ? (
+          {isQuick ? null : type === 'income' ? (
             <div className="space-y-2">
               <label htmlFor="income-destination" className="block text-xs font-bold uppercase tracking-wider text-zinc-400">Cách nhận tiền</label>
-              <select id="income-destination" value={incomeDestination} onChange={(event) => {
+              <select id="income-destination" required value={incomeDestination} onChange={(event) => {
                 setIncomeDestination(event.target.value as 'jars' | 'bank'); setDateError('');
               }} className="w-full p-3 bg-[#121214] border border-zinc-700 rounded-2xl font-semibold text-xs text-white focus:outline-none focus:border-indigo-500">
                 <option value="jars">Phân bổ khoản thu vào các hũ</option>
@@ -430,15 +567,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 <select id="income-bank-account" value={receivingAccountId} onChange={(event) => { setReceivingAccountId(event.target.value); setDateError(''); }} required
                   className="w-full p-3 bg-[#121214] border border-zinc-700 rounded-2xl font-semibold text-xs text-white focus:outline-none focus:border-indigo-500">
                   <option value="">Chọn tài khoản đã lưu</option>
-                  {bankAccounts.map((account) => <option data-no-translate="true" key={account.id} value={account.id}>{account.bankName} · {account.accountNumber} · {account.accountHolder}</option>)}
+                  {bankAccounts.map((account) => <option data-no-translate="true" key={account.id} value={account.id}>{accountLabel(account, true)}</option>)}
                 </select>
+                {balanceHint}
                 <p className="text-xs text-zinc-400">Tiền chỉ cộng vào tài khoản đã chọn. Số dư và tỷ lệ các hũ không thay đổi.</p>
                 {bankAccounts.length === 0 && <p role="status" className="text-xs text-amber-400">Chưa có tài khoản ngân hàng. Hãy thêm tài khoản trong mục Ngân hàng trước.</p>}
               </div> : <>
-              <label className="block text-xs font-bold uppercase tracking-wider text-zinc-400">
+              <label id="income-jars-label" className="block text-xs font-bold uppercase tracking-wider text-zinc-400">
                 Phân bổ khoản thu vào các hũ
               </label>
-              <div className="grid grid-cols-2 gap-2">
+              <div role="group" aria-labelledby="income-jars-label" aria-required="true" className="grid grid-cols-2 gap-2">
                 {incomeJars.map((jar) => {
                   const selected = incomeJarIds.includes(jar.id);
                   const allocation = selected
@@ -448,15 +586,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     <button
                       key={jar.id}
                       type="button"
-                      onClick={() =>
-                        setIncomeJarIds((current) =>
-                          selected
-                            ? current.length > 1
-                              ? current.filter((id) => id !== jar.id)
-                              : current
-                            : [...current, jar.id]
-                        )
-                      }
+                      aria-pressed={selected}
+                      onClick={() => {
+                        const next = selected ? incomeJarIds.length > 1 ? incomeJarIds.filter(id => id !== jar.id) : incomeJarIds : [...incomeJarIds, jar.id];
+                        if (next === incomeJarIds) return;
+                        setIncomeJarIds(next);
+                        setJarId(next[0] || '');
+                        selectJarAccount(incomeJars.filter(item => next.includes(item.id)));
+                        setDateError('');
+                      }}
                       className={`p-2.5 rounded-xl border text-left ${
                         selected
                           ? 'border-emerald-500/40 bg-emerald-500/10'
@@ -477,7 +615,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold uppercase tracking-wider text-zinc-400">Từ hũ</label>
-                <select value={jarId} onChange={(event) => {
+                <select required value={jarId} onChange={(event) => {
                   const sourceId = event.target.value;
                   setJarId(sourceId);
                   const source = jars.find((jar) => jar.id === sourceId);
@@ -489,7 +627,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
               <div className="space-y-1.5">
                 <label className="block text-xs font-bold uppercase tracking-wider text-zinc-400">Đến hũ</label>
-                <select value={transferToJarId} onChange={(event) => setTransferToJarId(event.target.value)} className="w-full rounded-2xl border border-zinc-700 bg-[#121214] p-3 text-xs font-bold text-white outline-none focus:border-indigo-500">
+                <select required value={transferToJarId} onChange={(event) => setTransferToJarId(event.target.value)} className="w-full rounded-2xl border border-zinc-700 bg-[#121214] p-3 text-xs font-bold text-white outline-none focus:border-indigo-500">
                   {jars.filter((jar) => jar.id !== jarId).map((jar) => <option key={jar.id} value={jar.id}>{jar.name} ({jar.code})</option>)}
                 </select>
               </div>
@@ -500,6 +638,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             <label htmlFor="expense-destination" className="block text-xs font-bold uppercase tracking-wider text-zinc-400">Ghi chi tiêu vào</label>
             <select
               id="expense-destination"
+              required
               value={expenseDestination}
               onChange={(event) => {
                 setExpenseDestination(event.target.value as 'jar' | 'bank');
@@ -526,10 +665,11 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <option value="">Chọn tài khoản đã lưu</option>
                   {bankAccounts.map((account) => (
                     <option data-no-translate="true" key={account.id} value={account.id}>
-                      {account.bankName} · {account.accountNumber} · {account.accountHolder}
+                      {accountLabel(account, true)}
                     </option>
                   ))}
                 </select>
+                {balanceHint}
                 <div className="flex items-start gap-2 rounded-xl border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-xs text-blue-200">
                   <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                   <span>Chi tiêu này được ghi nhận vào tài khoản ngân hàng. Số dư hũ tài chính <strong>không thay đổi</strong> và giao dịch sẽ được thống kê riêng.</span>
@@ -538,14 +678,18 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
             ) : (
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold uppercase tracking-wider text-zinc-400">
+              <label htmlFor="transaction-jar" className="block text-xs font-bold uppercase tracking-wider text-zinc-400">
                 Hũ Tài Chính Liên Kết
               </label>
               <select
+                id="transaction-jar"
+                required
                 value={jarId}
                 onChange={(e) => {
                   setJarId(e.target.value);
                   const newJar = jars.find((j) => j.id === e.target.value);
+                  selectJarAccount(newJar ? [newJar] : []);
+                  setDateError('');
                   if (newJar) {
                     setPaymentMethodCode(findPaymentMethodByCode(newJar.bankCode)?.code || CASH_PAYMENT_METHOD.code);
                   }
@@ -592,7 +736,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           )}
 
           {/* Category & Bank Row */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {!isQuick && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
               <label className="block text-xs font-bold uppercase tracking-wider text-zinc-400">Danh Mục</label>
               {type === 'transfer' ? (
@@ -602,6 +746,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 </div>
               ) : (
                 <CategoryPicker
+                  required
                   key={type}
                   categories={categories}
                   customCategories={customCategories}
@@ -609,28 +754,35 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   valueId={categorySelection.id}
                   valueIcon={categorySelection.icon}
                   type={type}
-                  onChange={selectCategory}
+                  onChange={(next) => { setIsCategoryManual(true); selectCategory(next); }}
                   onAddCategory={onAddCategory}
                   onUpdateCategory={onUpdateCategory}
                 />
               )}
+              {appliedSuggestion && <p role="status" data-category-suggestion data-no-translate="true" className="flex items-start gap-1.5 text-[11px] text-indigo-300">
+                <Sparkles className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{t(`Gợi ý theo thói quen: bạn thường ghi “${category}” lúc ${appliedSuggestion.from}–${appliedSuggestion.to}. Chưa đúng thì chọn lại.`,
+                  `Suggested from your habits: you usually record “${appliedSuggestion.category.isCustom ? category : localizeText(category, 'en')}” at ${appliedSuggestion.from}–${appliedSuggestion.to}. Pick another if it is wrong.`)}</span>
+              </p>}
             </div>
 
             {!bankOnly && !bankOnlyExpense && <div className="space-y-1.5 sm:col-span-2">
               <label htmlFor="transaction-payment-method" className="block text-xs font-bold uppercase tracking-wider text-zinc-400">
-                Tài khoản thực nhận / chi tiền
+                {type === 'expense' ? 'Tài khoản chi' : type === 'income' ? 'Tài khoản nhận' : 'Ngân hàng hũ nguồn'}
               </label>
               <select
                 id="transaction-payment-method"
+                required={type !== 'transfer'}
                 value={type === 'transfer' ? selectedPaymentMethod.code : personalAccountId}
                 onChange={(event) => setPersonalAccountId(event.target.value)}
                 disabled={type === 'transfer'}
                 className="w-full p-3 bg-[#121214] border border-zinc-700 rounded-2xl font-semibold text-xs text-white focus:outline-none focus:border-indigo-500"
               >
                 {type !== 'transfer' ? <>
+                  <option value="" disabled>Chọn tài khoản đã lưu hoặc tiền mặt</option>
                   <option value="CASH">Tiền mặt · không tác động tài khoản ngân hàng</option>
                   {editingTransaction && personalAccountId === 'LEGACY' && <option value="LEGACY">Giao dịch cũ · chưa xác định tài khoản</option>}
-                  {bankAccounts.map(account => <option data-no-translate="true" key={account.id} value={account.id}>{account.bankName} · {account.accountNumber}</option>)}
+                  {bankAccounts.map(account => <option data-no-translate="true" key={account.id} value={account.id}>{accountLabel(account)}</option>)}
                 </> : PAYMENT_METHOD_OPTIONS.map((method) => (
                   <option key={method.code} value={method.code}>
                     {method.code === CASH_PAYMENT_METHOD.code
@@ -639,23 +791,26 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   </option>
                 ))}
               </select>
+              {balanceHint}
               {type !== 'transfer' && <p className="text-[10px] text-zinc-400">Hũ chỉ theo dõi hạn mức. Tài khoản được chọn mới ghi nhận dòng tiền thực tế.</p>}
+              {type !== 'transfer' && !personalAccountId && <p role="status" className="text-xs text-amber-400">Không xác định được một tài khoản chung cho các hũ đã chọn. Hãy chọn tài khoản thực tế của giao dịch.</p>}
               {type === 'transfer' && (
                 <p className="text-[10px] text-zinc-500">
                   Phương thức được lấy tự động từ ngân hàng của hũ nguồn.
                 </p>
               )}
             </div>}
-          </div>
+          </div>}
 
           {/* Date & Description */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {!isQuick && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label htmlFor="transaction-date" className="block text-xs font-bold uppercase tracking-wider text-zinc-400">
                 Ngày Giao Dịch
               </label>
               <input
                 id="transaction-date"
+                required
                 type="date"
                 value={date}
                 min={type === 'transfer' ? toLocalDateKey(currentCycleStart) : undefined}
@@ -670,11 +825,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   const nextJars = nextIsPreviousCycle ? jars.filter((jar) => nextIds.has(jar.id)) : jars;
                   if (type === 'income') {
                     const retainedIds = incomeJarIds.filter((id) => nextJars.some((jar) => jar.id === id));
-                    setIncomeJarIds(retainedIds.length ? retainedIds : nextJars[0] ? [nextJars[0].id] : []);
+                    const selectedIds = retainedIds.length ? retainedIds : nextJars[0] ? [nextJars[0].id] : [];
+                    setIncomeJarIds(selectedIds);
+                    if (!bankOnly && selectedIds.join('|') !== incomeJarIds.join('|')) {
+                      selectJarAccount(nextJars.filter(jar => selectedIds.includes(jar.id)));
+                    }
                   }
                   if (!nextJars.some((jar) => jar.id === jarId) && nextJars[0]) {
                     const nextJar = nextJars[0];
                     setJarId(nextJar.id);
+                    if (type === 'expense' && !bankOnlyExpense) selectJarAccount([nextJar]);
                     setPaymentMethodCode(findPaymentMethodByCode(nextJar.bankCode)?.code || CASH_PAYMENT_METHOD.code);
                   }
                 }}
@@ -697,7 +857,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 className="w-full p-3 bg-[#121214] border border-zinc-700 rounded-2xl font-medium text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-indigo-500"
               />
             </div>
-          </div>
+          </div>}
 
           {isPreviousCycleDate && !bankOnly && !bankOnlyExpense && (
             <div className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-200">

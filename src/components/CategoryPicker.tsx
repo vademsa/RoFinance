@@ -37,6 +37,7 @@ const normalizeForComparison = (value: string) => value
   .toLocaleLowerCase('vi-VN');
 
 interface CategoryPickerProps {
+  required?: boolean;
   categories: TransactionCategory[];
   customCategories: TransactionCategory[];
   value: string;
@@ -49,6 +50,7 @@ interface CategoryPickerProps {
 }
 
 export function CategoryPicker({
+  required = false,
   categories,
   customCategories,
   value,
@@ -203,6 +205,9 @@ export function CategoryPicker({
     <div ref={pickerRef} data-ui="category-picker" className="space-y-2">
       <button
         type="button"
+        role="combobox"
+        aria-required={required}
+        aria-haspopup="dialog"
         aria-expanded={isOpen}
         aria-controls="transaction-category-panel"
         onClick={() => setIsOpen((open) => !open)}
@@ -219,7 +224,7 @@ export function CategoryPicker({
       </button>
 
       {isOpen && (
-        <div id="transaction-category-panel" data-ui="category-picker-panel" className="rounded-2xl border border-zinc-700 bg-[#101012] p-3 shadow-xl">
+        <div id="transaction-category-panel" role="dialog" aria-label="Danh mục giao dịch" data-ui="category-picker-panel" className="rounded-2xl border border-zinc-700 bg-[#101012] p-3 shadow-xl">
           {!isAdding && !isManaging ? (
             <div className="space-y-3">
               <label className="relative block">
@@ -356,6 +361,7 @@ export function CategoryPicker({
                 <span className="text-[11px] font-bold text-zinc-300">Tên danh mục</span>
                 <input
                   autoFocus
+                  aria-required="true"
                   value={newName}
                   onChange={(event) => {
                     setNewName(event.target.value);

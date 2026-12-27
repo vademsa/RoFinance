@@ -1,4 +1,5 @@
 import { isBankOnlyIncome, isBankOnlyTransaction } from '../../shared/transactions';
+import { isLoanPrincipal } from '../../shared/lending';
 import type { MonthlyCycleSummary, Transaction } from '../types';
 import { createMonthlyCycleSummary, getFinancialCycleStart, getNextFinancialCycleStart, parseLocalDate, toLocalDateKey } from './monthlyCycle';
 
@@ -7,13 +8,13 @@ export function syncBankTransactionSummaries(summaries: MonthlyCycleSummary[], p
   const currentKey = toLocalDateKey(getFinancialCycleStart(now, resetDay));
   const grouped = (items: Transaction[]) => {
     const cycles = new Map<string, { income: number; expense: number; count: number }>();
-    for (const item of items.filter(isBankOnlyTransaction)) {
+    for (const item of items.filter(tx => isBankOnlyTransaction(tx) || isLoanPrincipal(tx) && !tx.jarId)) {
       const date = parseLocalDate(item.date);
       if (!date) continue;
       const key = toLocalDateKey(getFinancialCycleStart(date, resetDay));
       if (key >= currentKey) continue;
       const existing = cycles.get(key) || { income: 0, expense: 0, count: 0 };
-      cycles.set(key, { income: existing.income + (isBankOnlyIncome(item) ? item.amount : 0), expense: existing.expense + (isBankOnlyIncome(item) ? 0 : item.amount), count: existing.count + 1 });
+      cycles.set(key, { income: existing.income + (isBankOnlyIncome(item) ? item.amount : 0), expense: existing.expense + (item.type === 'expense' ? item.amount : 0), count: existing.count + 1 });
     }
     return cycles;
   };

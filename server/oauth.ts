@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { SignJWT, createRemoteJWKSet, importPKCS8, jwtVerify } from 'jose';
 import { getConfigValue, pool } from './db';
 import { defaultDisplayName } from './profile';
+import { SHEET_SCOPE } from './googleSheets';
 
 type Provider = 'google' | 'apple';
 
@@ -42,6 +43,24 @@ export async function getProviderStatus() {
     google: Boolean(google?.clientId && google?.clientSecret),
     apple: Boolean(apple?.clientId && apple?.teamId && apple?.keyId && apple?.privateKey),
   };
+}
+
+export async function buildGoogleSheetUrl(state: string, email?: string) {
+  const config = await getGoogleConfig();
+  if (!config) throw new Error('Đăng nhập Google chưa được cấu hình');
+  const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  url.search = new URLSearchParams({
+    client_id: config.clientId,
+    redirect_uri: `${await getPublicAppUrl()}/api/auth/google/callback`,
+    response_type: 'code',
+    scope: `openid email ${SHEET_SCOPE}`,
+    state,
+    // Offline access with explicit consent: the owner is asked once, then saves keep working.
+    access_type: 'offline',
+    prompt: 'consent',
+    ...(email ? { login_hint: email } : {}),
+  }).toString();
+  return url.toString();
 }
 
 export async function buildGoogleAuthorizationUrl(state: string) {

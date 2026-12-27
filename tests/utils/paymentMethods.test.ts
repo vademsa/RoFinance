@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Jar, Transaction } from '../../src/types';
 import { migrateTransactionPaymentMethods } from '../../src/utils/paymentMethods';
-import { findBankByCode, findPaymentMethodByName } from '../../shared/banks';
+import { BANK_OPTIONS, findBankByCode, findPaymentMethodByCode, findPaymentMethodByName } from '../../shared/banks';
 import { canCreateVietQR, createVietQRPayload } from '../../src/utils/vietqrPayload';
 
 const jar = {
@@ -57,4 +57,24 @@ test('supports Cake and UOB consistently for selection, legacy names and VietQR'
   assert.equal(canCreateVietQR('UOB', '987654321'), true);
   assert.match(createVietQRPayload({ bankCode: 'CAKE', accountNumber: '123456789' }), /^000201/);
   assert.match(createVietQRPayload({ bankCode: 'UOB', accountNumber: '987654321' }), /^000201/);
+});
+
+test('Viettel Money and ViettelPay names resolve to one canonical selectable wallet', () => {
+  assert.equal(BANK_OPTIONS.filter(option => option.code === 'VIETTELMONEY').length, 1);
+  assert.equal(findBankByCode(' viettelmoney ')?.shortName, 'Viettel Money');
+  assert.equal(findPaymentMethodByCode('VIETTELMONEY')?.shortName, 'Viettel Money');
+  for (const name of ['Viettel Money', 'ViettelPay', 'Viettel Pay', 'Ví Viettel Money', 'Vi ViettelPay', 'Viettel Money (ViettelPay)']) {
+    assert.equal(findPaymentMethodByName(name)?.code, 'VIETTELMONEY', name);
+    const migrated = migrateTransactionPaymentMethods([{ ...transaction, bankName: name }], [jar]);
+    assert.equal(migrated.migratedItems[0].paymentMethodCode, 'VIETTELMONEY');
+    assert.equal(migrated.migratedItems[0].bankName, 'Viettel Money');
+    assert.equal(migrated.migratedItems[0].legacyPaymentLabel, undefined);
+  }
+  assert.equal(findBankByCode('VIETTELPAY'), undefined); // Only canonical codes are accepted by APIs.
+  assert.equal(findPaymentMethodByCode('VIETTELMONEY-OTHER'), undefined);
+});
+
+test('adding a bookkeeping wallet does not invent an unverified VietQR bank BIN', () => {
+  assert.equal(canCreateVietQR('VIETTELMONEY', '0990000001'), false);
+  assert.throws(() => createVietQRPayload({ bankCode: 'VIETTELMONEY', accountNumber: '0990000001' }));
 });

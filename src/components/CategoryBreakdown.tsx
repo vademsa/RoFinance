@@ -62,6 +62,8 @@ export function CategoryBreakdown({ categories, chartLabel, emptyLabel, isAmount
         <ResponsiveContainer width="100%" height="100%">
           <PieChart accessibilityLayer={false} aria-hidden="true">
             <Pie data={data} dataKey="amount" nameKey="name" cx="50%" cy="50%" innerRadius={56} outerRadius={94}
+              onClick={onViewTransactions ? (_, index) => onViewTransactions(categories[index]) : undefined}
+              className={onViewTransactions ? 'cursor-pointer' : undefined}
               paddingAngle={0} stroke="var(--chart-sector-border, #121214)" strokeWidth={1} isAnimationActive={false}>
               {data.map(row => <Cell key={row.key} fill={row.colour} />)}
             </Pie>
@@ -81,7 +83,7 @@ export function CategoryBreakdown({ categories, chartLabel, emptyLabel, isAmount
       <p className="mb-4 text-center text-[11px] text-zinc-400">{basisLabel || labels.basis}</p>
       <ul aria-label={chartLabel} className="space-y-3">
         {rows.map(row => (
-          <li key={row.key} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 text-xs">
+          <li key={row.key} className={'relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 text-xs' + (onViewTransactions ? ' rounded-lg transition-colors hover:bg-zinc-800/50' : '')}>
               <span className="flex min-w-0 items-baseline gap-2 font-semibold text-zinc-200">
                 <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: row.colour }} />
                 <span className="break-words [overflow-wrap:anywhere]">{row.name}</span>
@@ -90,7 +92,8 @@ export function CategoryBreakdown({ categories, chartLabel, emptyLabel, isAmount
             {onViewTransactions ? (
               <button type="button" onClick={() => onViewTransactions(categories.find(category => category.name === row.key)!)}
                 aria-label={`${isEnglish ? 'View transactions' : 'Xem giao dịch'} · ${row.name}`}
-                className="ml-[18px] min-h-6 w-fit min-w-12 cursor-pointer rounded text-left text-[11px] leading-6 text-zinc-400 underline-offset-2 transition-colors hover:text-indigo-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
+                // The ::after covers the row, so the category name is clickable too.
+                className="after:absolute after:inset-0 after:content-[''] ml-[18px] min-h-6 w-fit min-w-12 cursor-pointer rounded text-left text-[11px] leading-6 text-zinc-400 underline-offset-2 transition-colors hover:text-indigo-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2">
                 {transactionCount(row.count)}
               </button>
             ) : <p className="ml-[18px] text-[11px] leading-6 text-zinc-400">{transactionCount(row.count)}</p>}

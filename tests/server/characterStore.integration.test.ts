@@ -18,7 +18,7 @@ test('isolated PostgreSQL: concurrent/retried draws, ownership, rollback, correc
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
       dbPool = new pg.Pool({ ...config, options: `-c search_path=${schema}` });
-      await dbPool.query('CREATE TABLE users (id UUID PRIMARY KEY, email TEXT); CREATE TABLE user_data (user_id UUID PRIMARY KEY REFERENCES users(id), data JSONB NOT NULL)');
+      await dbPool.query('CREATE TABLE users (id UUID PRIMARY KEY, email TEXT); CREATE TABLE user_data (user_id UUID PRIMARY KEY REFERENCES users(id), data JSONB NOT NULL, revision BIGINT NOT NULL DEFAULT 0)');
       await dbPool.query(CHARACTER_SCHEMA_SQL);
       // Startup migrations must be repeatable.
       await dbPool.query(CHARACTER_SCHEMA_SQL);

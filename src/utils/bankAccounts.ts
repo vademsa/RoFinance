@@ -1,6 +1,7 @@
 import { BankAccount, Jar, Transaction } from '../types';
 import { isBankOnlyIncome, isBankOnlyExpense, isBankOnlyTransaction, isBankTransfer } from '../../shared/transactions';
 import { findBankByCode } from '../../shared/banks';
+import { isLoanPrincipal } from '../../shared/lending';
 
 const BANK_CODE_ALIASES: Record<string, string> = {
   TECHCOMBANK: 'TCB',
@@ -22,6 +23,17 @@ export function normalizeBankCode(value: string | undefined) {
 
 export function bankAccountKey(account: Pick<BankAccount, 'bankCode' | 'accountNumber'>) {
   return `${normalizeBankCode(account.bankCode)}:${normalizeAccountNumber(account.accountNumber)}`;
+}
+
+/** An unresolved/mixed bank link needs an explicit choice, never silent Cash. */
+export function getJarTransactionAccountId(jars: Pick<Jar, 'bankCode' | 'accountNumber'>[], accounts: BankAccount[]): string {
+  if (!jars.length) return '';
+  const ids = jars.map(jar => {
+    const code = normalizeBankCode(jar.bankCode);
+    if ((!code || code === 'CASH') && !normalizeAccountNumber(jar.accountNumber)) return 'CASH';
+    return accounts.find(account => bankAccountKey(account) === bankAccountKey(jar))?.id || '';
+  });
+  return ids.every(id => id === ids[0]) ? ids[0] : '';
 }
 
 export function deduplicateBankAccounts(accounts: BankAccount[]) {
@@ -166,6 +178,7 @@ export function getBankAccountBalance(jars: Jar[], account: BankAccount, transac
 
 export function getAccountTransactionNet(transactions: Transaction[], accountId: string) {
   return transactions.reduce((sum, t) => {
+    if (isLoanPrincipal(t)) return sum + (t.bankAccountId === accountId ? (t.loanComponent === 'disbursement' ? -t.amount : t.amount) : 0);
     if (isBankTransfer(t)) return sum + (t.transferToBankAccountId === accountId ? t.amount : 0) - (t.bankAccountId === accountId ? t.amount : 0);
     return sum + (t.bankAccountId === accountId && (t.type === 'income' || t.type === 'expense')
       ? (t.type === 'expense' ? -t.amount : t.amount) : 0);

@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigationState } from '../hooks/useNavigationState';
 import { Landmark, Pencil, Plus, Save, Trash2, X } from 'lucide-react';
 import { BankAccount, Jar, Transaction } from '../types';
 import { BANK_OPTIONS } from '../constants/defaultData';
 import { CurrencyInput } from './CurrencyInput';
 import { Toast } from './Toast';
+import { BankSelect } from './BankSelect';
 import { bankAccountKey, getBankAccountBalance, getJarsLinkedToBankAccount } from '../utils/bankAccounts';
 import { formatVND } from '../utils/formatters';
 
@@ -35,7 +37,7 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
   onDeleteBankAccount,
   isAmountsHidden = false,
 }) => {
-  const [isAddFormOpen, setIsAddFormOpen] = useState(false);
+  const [isAddFormOpen, setIsAddFormOpen] = useNavigationState('overlay.accounts.add', false);
   const [selectedBankCode, setSelectedBankCode] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
@@ -44,7 +46,7 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
   const [savingId, setSavingId] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [balanceError, setBalanceError] = useState('');
-  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
+  const [editingAccountId, setEditingAccountId] = useNavigationState<string | null>('overlay.accounts.edit', null);
   const [editDraft, setEditDraft] = useState({ bankCode: '', accountNumber: '', accountHolder: '' });
   const [editError, setEditError] = useState('');
   const [isSavingEdit, setIsSavingEdit] = useState(false);
@@ -54,7 +56,6 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
     setBalanceInputs(Object.fromEntries(bankAccounts.map((account) => [account.id, account.balance])));
     setMessage('');
     setBalanceError('');
-    setEditingAccountId(null);
     setEditError('');
   }, [isOpen]);
 
@@ -149,10 +150,10 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
               <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><Plus className="h-4 w-4" /></span>
             </button>
             {isAddFormOpen && <div className="mt-4 grid gap-3 border-t border-zinc-800 pt-4 sm:grid-cols-2">
-              <Field label="Ngân hàng"><select value={selectedBankCode} onChange={(event) => setSelectedBankCode(event.target.value)} className={inputClass}><option value="">Chọn ngân hàng</option>{BANK_OPTIONS.map((bank) => <option key={bank.code} value={bank.code}>{bank.shortName}</option>)}</select></Field>
-              <Field label="Số tài khoản"><input inputMode="numeric" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, '').slice(0, 19))} placeholder="Nhập 6–19 chữ số" className={`${inputClass} font-mono`} /></Field>
-              <Field label="Tên chủ tài khoản"><input value={accountHolder} maxLength={100} onChange={(event) => setAccountHolder(event.target.value.toUpperCase().slice(0, 100))} placeholder="Nhập đúng tên hiển thị tại ngân hàng" className={inputClass} /></Field>
-              <Field label="Số dư hiện tại"><CurrencyInput value={openingBalance} onValueChange={setOpeningBalance} min={0} hideAmount={isAmountsHidden} className={`${inputClass} text-right font-mono font-bold`} /></Field>
+              <Field label="Ngân hàng"><BankSelect required value={selectedBankCode} onValueChange={setSelectedBankCode} className={inputClass} /></Field>
+              <Field label="Số tài khoản"><input required inputMode="numeric" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value.replace(/\D/g, '').slice(0, 19))} placeholder="Nhập 6–19 chữ số" className={`${inputClass} font-mono`} /></Field>
+              <Field label="Tên chủ tài khoản"><input required value={accountHolder} maxLength={100} onChange={(event) => setAccountHolder(event.target.value.toUpperCase().slice(0, 100))} placeholder="Nhập đúng tên hiển thị tại ngân hàng" className={inputClass} /></Field>
+              <Field label="Số dư hiện tại"><CurrencyInput id="bank-opening-balance" value={openingBalance} onValueChange={setOpeningBalance} min={0} hideAmount={isAmountsHidden} className={`${inputClass} text-right font-mono font-bold`} /></Field>
               <button type="button" onClick={addAccount} disabled={!canAdd} className="sm:col-span-2 inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-black text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"><Save className="h-4 w-4" />Lưu tài khoản</button>
             </div>}
           </section>
@@ -172,7 +173,9 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
                     </div>
                   </div>
                   <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
-                      <CurrencyInput id={`manual-balance-${account.id}`} value={balanceInputs[account.id] ?? getBankAccountBalance(jars, account, transactions)} onValueChange={(value) => setBalanceInputs((current) => ({ ...current, [account.id]: value }))} min={0} hideAmount={isAmountsHidden} aria-label={`Số dư ${account.bankName}`} className="min-w-0 flex-1 rounded-xl border border-zinc-700 bg-[#1c1c20] px-3 py-2 text-right font-mono text-base font-bold text-white outline-none focus:border-indigo-500 sm:w-44" />
+                      <label className="min-w-0 flex-1 sm:w-44"><span className="mb-1 block text-[10px] font-semibold text-zinc-400">Số dư hiện tại</span>
+                        <CurrencyInput required id={`manual-balance-${account.id}`} value={balanceInputs[account.id] ?? getBankAccountBalance(jars, account, transactions)} onValueChange={(value) => setBalanceInputs((current) => ({ ...current, [account.id]: value }))} min={0} hideAmount={isAmountsHidden} aria-label={`Số dư ${account.bankName}`} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] px-3 py-2 text-right font-mono text-base font-bold text-white outline-none focus:border-indigo-500" />
+                      </label>
                       <button type="button" onClick={() => saveBalance(account)} disabled={savingId === account.id} aria-label={`Lưu số dư ${account.bankName}`} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50"><Save className="h-4 w-4" /></button>
                       {account.isManuallyAdded && <button type="button" onClick={() => onDeleteBankAccount(account.id)} aria-label={`Xóa ${account.bankName}`} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-rose-500/20 text-rose-400 hover:bg-rose-500/10"><Trash2 className="h-4 w-4" /></button>}
                     <button type="button" onClick={() => beginEdit(account)} aria-label={`Chỉnh sửa ${account.bankName} ${account.accountNumber}`} className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/30 text-indigo-300 transition-colors hover:bg-indigo-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Pencil className="h-4 w-4" /></button>
@@ -181,9 +184,9 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
                     <p className="text-xs text-zinc-400 sm:col-span-2">{isDerivedFromJars
                       ? `Đổi thông tin này cũng cập nhật ${linkedJars.length} hũ đang liên kết; số dư hũ và giao dịch cũ không bị xóa.`
                       : 'Chỉnh sửa thông tin tài khoản; số dư đã lưu được giữ nguyên.'}</p>
-                    <Field label="Ngân hàng"><select value={editDraft.bankCode} onChange={(event) => setEditDraft((current) => ({ ...current, bankCode: event.target.value }))} className={inputClass}><option value="">Chọn ngân hàng</option>{BANK_OPTIONS.map((bank) => <option key={bank.code} value={bank.code}>{bank.shortName}</option>)}</select></Field>
-                    <Field label="Số tài khoản"><input inputMode="numeric" value={editDraft.accountNumber} onChange={(event) => setEditDraft((current) => ({ ...current, accountNumber: event.target.value.replace(/\D/g, '').slice(0, 19) }))} className={`${inputClass} font-mono`} /></Field>
-                    <Field label="Tên chủ tài khoản"><input value={editDraft.accountHolder} maxLength={100} onChange={(event) => setEditDraft((current) => ({ ...current, accountHolder: event.target.value.toUpperCase().slice(0, 100) }))} className={inputClass} /></Field>
+                    <Field label="Ngân hàng"><BankSelect required value={editDraft.bankCode} onValueChange={(bankCode) => setEditDraft((current) => ({ ...current, bankCode }))} className={inputClass} /></Field>
+                    <Field label="Số tài khoản"><input required inputMode="numeric" value={editDraft.accountNumber} onChange={(event) => setEditDraft((current) => ({ ...current, accountNumber: event.target.value.replace(/\D/g, '').slice(0, 19) }))} className={`${inputClass} font-mono`} /></Field>
+                    <Field label="Tên chủ tài khoản"><input required value={editDraft.accountHolder} maxLength={100} onChange={(event) => setEditDraft((current) => ({ ...current, accountHolder: event.target.value.toUpperCase().slice(0, 100) }))} className={inputClass} /></Field>
                     {duplicateEditAccount && <p role="alert" className="self-end text-xs text-rose-300">Tài khoản ngân hàng này đã có trong danh sách.</p>}
                     {editError && <p role="alert" className="text-xs text-rose-300 sm:col-span-2">{editError}</p>}
                     <div className="flex justify-end gap-2 sm:col-span-2">

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { COSMETICS } from '../../shared/character';
-import { characterFixture } from './fixture';
+import { characterFixture, openJars } from './fixture';
 
 test('equipped aura follows preview, save, removal and public cosmetic rendering without changing finances', async ({ page }, info) => {
   const rare = COSMETICS.find((item) => item.slot === 'shirt' && item.rarity === 'rare')!;
@@ -37,6 +37,7 @@ test('equipped aura follows preview, save, removal and public cosmetic rendering
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await expect(stage.locator('.cosmetic-aura-rays').first()).toHaveCSS('animation-name', 'none');
   await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await openJars(page);
   await expect(page.locator('.character-companion-portrait .equipped-aura')).toHaveAttribute('data-aura', 'rainbow');
   await page.getByRole('button', { name: 'Analytics', exact: true }).click();
   await expect(page.locator('.character-ranking-portrait .equipped-aura')).toHaveCount(3);
@@ -52,12 +53,12 @@ test('cards expose titles without extra buttons on hover, touch and keyboard, wi
   const fixture = await characterFixture(page, { light: phone, ownedItemIds: ['shirt-rose'], duplicateItemCounts: { 'shirt-rose': 2 } });
   await page.goto('/');
   await page.getByRole('button', { name: 'Character profile', exact: true }).click();
-  const assertDetails = async (card: ReturnType<typeof page.locator>) => {
+  const assertDetails = async (card: ReturnType<typeof page.locator>, tapToToggle = phone) => {
     await expect(card.locator('.cosmetic-title-trigger')).toHaveCount(0);
-    if (phone) await card.locator('h3').tap(); else await card.hover();
+    if (tapToToggle) await card.locator('h3').tap(); else if (phone) await card.focus(); else await card.hover();
     const tooltip = card.getByRole('tooltip');
     await expect(tooltip).toBeVisible();
-    if (phone) {
+    if (tapToToggle) {
       await card.locator('h3').tap(); await expect(tooltip).toBeHidden();
       await card.locator('h3').tap(); await expect(tooltip).toBeVisible();
     }
@@ -77,7 +78,13 @@ test('cards expose titles without extra buttons on hover, touch and keyboard, wi
   await page.locator('.character-owned-collection .character-slots').getByRole('button', { name: 'Shirts', exact: true }).click();
   await page.getByRole('button', { name: 'Recycle Rose shirt', exact: true }).click();
   const material = page.locator('.duplicate-materials .character-item').first();
-  await assertDetails(material);
+  // Tapping a material adds a copy, so its title opens on focus instead of a tap.
+  await assertDetails(material, false);
+  // Opening from an item preselects its spare copies; clear them to exercise Add.
+  await expect(material.getByRole('combobox', { name: 'Copies Rose shirt' })).toHaveValue('2');
+  await material.getByRole('combobox', { name: 'Copies Rose shirt' }).selectOption('0');
+  await material.getByRole('button', { name: 'Add Rose shirt', exact: true }).click();
+  await expect(material.getByRole('combobox', { name: 'Copies Rose shirt' })).toHaveValue('1');
   if (!phone) await material.hover();
   await material.getByRole('combobox', { name: 'Copies Rose shirt' }).selectOption('2');
   await expect(page.getByRole('button', { name: 'Recycle 2 spare copies', exact: true })).toBeEnabled();

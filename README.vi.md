@@ -87,6 +87,12 @@ API dữ liệu tài chính, AI và đồng bộ ngân hàng đều yêu cầu �
 
 Đăng ký mới bằng email/mật khẩu trên web và mobile yêu cầu ít nhất 8 ký tự, có chữ hoa, chữ thường và số. Hỗ trợ chữ Unicode, kể cả tiếng Việt. Không nhận mật khẩu vượt 72 byte UTF-8 hoặc chứa ký tự điều khiển để tránh bị cắt khi băm. Chính sách đăng ký mới không chặn đăng nhập bằng mật khẩu cũ hay tài khoản OAuth.
 
+## Cho vay và thu hồi
+
+Vào **Giao dịch → Công nợ · Cho vay** để ghi khoản cho vay mới, liên kết giao dịch chi có sẵn mà không trừ tiền lần nữa, hoặc khai báo gốc cũ còn phải thu. Ngày hẹn trả không bắt buộc; khoản chưa hẹn ngày trả không bị tính quá hạn. Có thể nhận trả từng phần, tách gốc/lãi và sửa phát sinh trong lịch sử khoản vay.
+
+Tiền gốc làm thay đổi số dư tài khoản đã chọn nhưng không tính là thu nhập hay chi tiêu thông thường; chỉ lãi thực nhận tính vào thu nhập. Chọn hũ là tùy chọn: giải ngân dùng hạn mức hũ nhưng không đổi tỷ lệ phân bổ lương, còn thu hồi gốc không tự hoàn hạn mức. Khoản vay được giữ qua các chu kỳ lương. Lịch, thống kê và Excel phân biệt cho vay với chi tiêu. Nhắc hạn chỉ xuất hiện trong ứng dụng, không gửi tin cho người vay. Đây là ghi sổ thủ công, không thực hiện chuyển khoản ngân hàng hay tự tính lãi.
+
 ## Trang quản trị
 
 Đăng nhập ứng dụng web trước, sau đó mở `/admin`. Quyền chỉ gắn với một ID tài khoản hiện có được khóa trong policy phía server [`server/adminAccess.ts`](server/adminAccess.ts), kèm kiểm tra email đang lưu trong cơ sở dữ liệu cho mỗi yêu cầu trang/API. Email hay role trong token, dữ liệu người dùng gửi, biến môi trường và IP không cấp quyền này; xóa rồi tạo lại tài khoản không chuyển quyền. Thiếu tài khoản, lỗi xác thực hoặc cơ sở dữ liệu đều từ chối truy cập. Session web đã ký và JWT mobile hợp lệ với phiên còn hoạt động dùng chung guard backend.

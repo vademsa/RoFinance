@@ -29,6 +29,11 @@ import { CharacterStore, syncCharacterForSavedFinance } from './server/character
 import { createCharacterRouter } from './server/characterRoutes';
 import { CommunityStore } from './server/communityStore';
 import { createCommunityRouter } from './server/communityRoutes';
+import { BankNoticeStore } from './server/bankNoticeStore';
+import { createBankNoticeRouter } from './server/bankNoticeRoutes';
+import { FinanceStorage } from './server/financeStorage';
+import { GoogleSheets, SheetError } from './server/googleSheets';
+import { createStorageRouter } from './server/storageRoutes';
 import { createCategoryChartRouter } from './server/categoryChartRoutes';
 import { createJarAllocationRouter } from './server/jarAllocationRoutes';
 import { createAdminRouter, createAdminPageHandler, earlyAdminHeaders, adminErrorBoundary } from './server/adminRoutes';
@@ -37,11 +42,14 @@ import { isAdminPagePath } from './shared/admin';
 import {
   buildAppleAuthorizationUrl,
   buildGoogleAuthorizationUrl,
+  buildGoogleSheetUrl,
   createOAuthState,
   establishOAuthSession,
   exchangeAppleCode,
   exchangeGoogleCode,
   findOrCreateOAuthUser,
+  getGoogleConfig,
+  getPublicAppUrl,
   getProviderStatus,
 } from './server/oauth';
 
@@ -145,8 +153,19 @@ async function startServer() {
   });
 
   app.use('/api/mobile', mobileRoutes);
-  app.use('/api/character', createCharacterRouter(new CharacterStore(pool), requireAuth));
-  app.use('/api/community-plans', createCommunityRouter(new CommunityStore(pool), requireAuth));
+  const googleSheets = new GoogleSheets(getGoogleConfig);
+  const financeStorage = new FinanceStorage(pool, process.env.SESSION_SECRET!, googleSheets);
+  app.use('/api/storage', createStorageRouter(financeStorage, requireAuth, async () => (await getProviderStatus()).google, async (req) => {
+    const state = createOAuthState();
+    req.session.oauthState = state;
+    req.session.oauthProvider = 'google';
+    req.session.oauthStorageUser = req.session.userId;
+    return buildGoogleSheetUrl(state, req.session.email);
+  }));
+  app.use('/api/character', createCharacterRouter(new CharacterStore(pool, undefined, undefined, financeStorage), requireAuth));
+  app.use('/api/bank-notices', createBankNoticeRouter(new BankNoticeStore(pool, process.env.SESSION_SECRET!), requireAuth,
+    () => (process.env.APP_URL || '').replace(/\/+$/, '')));
+  app.use('/api/community-plans', createCommunityRouter(new CommunityStore(pool, financeStorage), requireAuth));
 
   type CryptoMarketResult = {
     exchange: 'Binance' | 'OKX' | 'Bybit';
@@ -308,6 +327,7 @@ async function startServer() {
       const state = createOAuthState();
       req.session.oauthState = state;
       req.session.oauthProvider = 'google';
+      req.session.oauthStorageUser = undefined;
       res.redirect(await buildGoogleAuthorizationUrl(state));
     } catch (error) {
       oauthFailure(res, error);
@@ -315,6 +335,24 @@ async function startServer() {
   });
 
   app.get('/api/auth/google/callback', async (req, res) => {
+    const storageUser = req.session.oauthStorageUser;
+    if (storageUser) {
+      const valid = req.session.oauthProvider === 'google' && storageUser === req.session.userId &&
+        typeof req.query.state === 'string' && req.query.state === req.session.oauthState;
+      req.session.oauthState = undefined;
+      req.session.oauthStorageUser = undefined;
+      try {
+        if (!valid) throw new SheetError('SHEET_FAILED');
+        if (typeof req.query.code !== 'string') throw new SheetError('SHEET_DENIED');
+        const grant = await googleSheets.grant(req.query.code, `${await getPublicAppUrl()}/api/auth/google/callback`);
+        await financeStorage.connect(storageUser, grant);
+        res.redirect('/?storage=connected');
+      } catch (error) {
+        if (!(error instanceof SheetError)) console.error('Sheet connection error:', error instanceof Error ? error.message : 'unknown');
+        res.redirect(`/?storage=${error instanceof SheetError ? error.code : 'SHEET_FAILED'}`);
+      }
+      return;
+    }
     try {
       if (
         req.session.oauthProvider !== 'google' ||
@@ -538,23 +576,23 @@ async function startServer() {
     });
   });
 
+  const dataFailure = (res: express.Response, error: unknown) => {
+    if (error instanceof SheetError) { res.status(503).json({ error: error.message, code: error.code }); return; }
+    console.error('Finance data error:', error);
+    res.status(500).json({ error: 'Máy chủ chưa xử lý được dữ liệu. Vui lòng thử lại.' });
+  };
   app.get('/api/data', requireAuth, async (req, res) => {
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [req.authUserId]);
-      const result = await db.query<{ data: Record<string, unknown>; revision: string }>(
-        'SELECT data, revision FROM user_data WHERE user_id = $1 FOR UPDATE',
-        [req.authUserId]
-      );
-      const data = result.rows[0]?.data || null;
-      const revision = result.rows[0]?.revision || '0';
+      const { data, revision, storage } = await financeStorage.read(db, req.authUserId!);
       await db.query('COMMIT');
       res.set('ETag', `"${revision}"`);
-      res.json({ data, revision });
+      res.json({ data, revision, storage });
     } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
+      await db.query('ROLLBACK').catch(() => undefined);
+      dataFailure(res, error);
     } finally {
       db.release();
     }
@@ -574,7 +612,7 @@ async function startServer() {
       'monthlyIncome', 'jars', 'transactions', 'bankAccounts',
       'cryptoAssets', 'safetyInvestments', 'debtItems', 'isAmountsHidden', 'preferences',
       'activeCycleStart', 'monthlySummaries', 'customCategories',
-      'archivedJars', 'activeJarPlanId', 'jarPlanSnapshots',
+      'archivedJars', 'activeJarPlanId', 'jarPlanSnapshots', 'loans',
     ];
     const cleanData = Object.fromEntries(
       Object.entries(req.body || {}).filter(([key]) => allowedKeys.includes(key))
@@ -591,18 +629,21 @@ async function startServer() {
     try {
       await db.query('BEGIN');
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [req.authUserId]);
-      const existingResult = await db.query<{ data: Record<string, unknown>; revision: string }>(
-        'SELECT data, revision FROM user_data WHERE user_id = $1 FOR UPDATE',
-        [req.authUserId]
-      );
-      const revision = existingResult.rows[0]?.revision || '0';
+      const stored = await financeStorage.read(db, req.authUserId!);
+      const revision = stored.revision;
+      const resent = ifMatch === `"${Number(revision) - 1}"` && financeStorage.alreadySaved(stored, cleanData);
+      if (resent) {
+        await db.query('COMMIT');
+        res.json({ success: true, revision, dailyRewardGranted: false });
+        return;
+      }
       if (ifMatch && ifMatch !== `"${revision}"`) {
         await db.query('ROLLBACK');
         res.status(409).json({ error: 'Dữ liệu đã thay đổi trên thiết bị khác. Vui lòng tải lại trước khi lưu.' });
         return;
       }
       const existingData = Object.fromEntries(
-        Object.entries(existingResult.rows[0]?.data || {})
+        Object.entries(stored.data || {})
           .filter(([key]) => allowedKeys.includes(key))
       );
       const mergedData = { ...existingData, ...cleanData };
@@ -612,20 +653,14 @@ async function startServer() {
         res.status(400).json({ error: validation.error });
         return;
       }
-      const saved = await db.query<{ revision: string }>(
-        `INSERT INTO user_data (user_id, data, revision) VALUES ($1, $2, 1)
-         ON CONFLICT (user_id) DO UPDATE
-         SET data = EXCLUDED.data, revision = user_data.revision + 1, updated_at = NOW()
-         RETURNING revision`,
-        [req.authUserId, JSON.stringify(validation.value)]
-      );
       const dailyRewardGranted = await syncCharacterForSavedFinance(db, req.authUserId!, validation.value, undefined, existingData);
+      const savedRevision = await financeStorage.write(db, req.authUserId!, validation.value);
       await db.query('COMMIT');
-      res.set('ETag', `"${saved.rows[0].revision}"`);
-      res.json({ success: true, revision: saved.rows[0].revision, dailyRewardGranted });
+      res.set('ETag', `"${savedRevision}"`);
+      res.json({ success: true, revision: savedRevision, dailyRewardGranted });
     } catch (error) {
-      await db.query('ROLLBACK');
-      throw error;
+      await db.query('ROLLBACK').catch(() => undefined);
+      dataFailure(res, error);
     } finally {
       db.release();
     }
@@ -642,11 +677,11 @@ async function startServer() {
       res.status(400).json({ error: 'Ngân hàng, số tài khoản hoặc số dư không hợp lệ' });
       return;
     }
-    const result = await pool.query('SELECT data FROM user_data WHERE user_id = $1', [
-      req.authUserId,
-    ]);
-    const jars = result.rows[0]?.data?.jars;
-    const savedBankAccounts = result.rows[0]?.data?.bankAccounts;
+    let finance: any;
+    try { finance = (await financeStorage.locked(req.authUserId!, (db) => financeStorage.read(db, req.authUserId!, { recent: true }))).data; }
+    catch (error) { dataFailure(res, error); return; }
+    const jars = finance?.jars;
+    const savedBankAccounts = finance?.bankAccounts;
     const matchedJar = Array.isArray(jars)
       ? jars.find(
           (jar: any) =>

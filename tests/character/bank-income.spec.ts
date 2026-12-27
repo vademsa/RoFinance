@@ -53,6 +53,7 @@ test('bank-only receipts survive reload, edits, account changes, backdating and 
   await expect(row).toBeVisible();
   await expect(row.getByRole('button').last()).toBeEnabled();
   await row.getByRole('button').last().click();
+  await page.getByRole('alertdialog').getByRole('button', { name: /^(Delete transaction|Xóa giao dịch)$/ }).click();
   await expect.poll(() => fixture.finance().transactions.some(tx => tx.description === 'Bank-only test')).toBe(false);
   await expect.poll(() => fixture.finance().bankAccounts.find(account => account.id === 'bank-other')?.balance).toBe(500000);
   expect(fixture.finance().monthlySummaries.find(summary => summary.cycleStart === previous)?.income).toBe(0);

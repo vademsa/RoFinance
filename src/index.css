@@ -1,5 +1,24 @@
 @import "tailwindcss";
 
+/* Field captions remain readable independently of muted helper-text rules. */
+[data-transaction-form] label { color: #e4e4e7; }
+html[data-theme='light'] [data-transaction-form] label,
+html[data-theme='light'] [data-transaction-form] .transaction-account-balance { color: #334155 !important; }
+
+/* Generated text is decorative: native required/aria-required carries semantics.
+   Prefixing keeps the mark beside captions even for labels wrapping inputs. */
+[data-required-field="true"]::before, [data-required-caption="true"]::before {
+  content: "* ";
+  content: "* " / "";
+  color: #fb7185;
+  font-weight: 800;
+  white-space: pre;
+}
+[data-theme="light"] [data-required-field="true"]::before,
+[data-theme="light"] [data-required-caption="true"]::before {
+  color: #be123c;
+}
+
 .app-toast-viewport {
   position: fixed;
   z-index: 20000;
@@ -105,6 +124,16 @@ html[data-theme='light'] .app-toast-close:hover { background: #18181b0a; }
 }
 
 :root { --overview-chart-text: #a1a1aa; }
+.bank-select-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; cursor: pointer; text-align: left; }
+.bank-select-trigger:focus-visible { outline: 2px solid #818cf8; outline-offset: 2px; }
+.bank-select-list { position: fixed; z-index: 100; margin: 0; padding: 4px; overflow-y: auto; overscroll-behavior: contain; list-style: none; border: 1px solid #52525b; border-radius: 12px; background: #18181b; color: #f4f4f5; box-shadow: 0 12px 32px #0006; }
+.bank-select-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.bank-select-option:hover { background: #27272a; }
+.bank-select-option[data-active='true'] { background: #3730a3; color: #fff; outline: 1px solid #a5b4fc; outline-offset: -1px; }
+html[data-theme='light'] .bank-select-list { background: #fff; color: #18181b; border-color: #a1a1aa; box-shadow: 0 12px 32px #18181b26; }
+html[data-theme='light'] .bank-select-option:hover { background: #f4f4f5; }
+html[data-theme='light'] .bank-select-option[data-active='true'] { background: #e0e7ff; color: #312e81; outline-color: #6366f1; }
+
 html[data-theme='light'] { --overview-chart-text: #52525b; }
 
 html[data-theme='light'] body {
@@ -373,3 +402,18 @@ html[data-theme='light'] ::-webkit-scrollbar-thumb {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Keep ordinary monetary tokens intact in the narrow loan history column. */
+[data-loan-event] p {
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+/* Simple mode: one accent surface; its text stays light in both themes. */
+.simple-hero { background: linear-gradient(135deg, #4f46e5, #4338ca); color: #fff; }
+.simple-hero-track { background: #ffffff40; }
+.simple-hero-fill { background: #fff; }
+.simple-hero-primary { background: #fff; color: #3730a3; }
+.simple-hero-primary:hover { background: #eef2ff; }
+.simple-hero-secondary { background: #ffffff26; color: #fff; }
+.simple-hero-secondary:hover { background: #ffffff3d; }

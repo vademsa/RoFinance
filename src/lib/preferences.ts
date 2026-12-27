@@ -8,6 +8,10 @@ export interface AppPreferences {
   theme: AppTheme;
   usdVndRate: number;
   monthlyResetDay: number;
+  /** Unset for accounts created before 2.0, which keep the full layout. */
+  experience?: 'simple' | 'full';
+  /** Unset means quick entry. */
+  entryForm?: 'quick' | 'full';
 }
 
 export const DEFAULT_APP_PREFERENCES: AppPreferences = {

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { characterFixture } from './fixture';
+import { characterFixture, openJars } from './fixture';
 import { prepareCommunityFinance } from '../../server/communityStore';
 import { validateCommunityDesign, type CommunityPlan } from '../../shared/communityPlans';
 import type { LocalAppData } from '../../src/lib/localDb';
@@ -27,7 +27,7 @@ test('community designer publishes design only, adopts safely and keeps history 
     plans = []; return json({ success: true });
   });
   const errors: string[] = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto('/'); await page.getByRole('button', { name: /^(Choose an allocation plan|Chọn kiểu phân bổ)$/ }).click();
+  await page.goto('/'); await openJars(page); await page.getByRole('button', { name: /^(Choose an allocation plan|Chọn kiểu phân bổ)$/ }).click();
   await page.getByRole('button', { name: /^(Community jar templates|Mẫu hũ cộng đồng) ·/ }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: /^(Design template|Thiết kế mẫu)$/ }).click();
@@ -73,7 +73,7 @@ for (const failure of ['lost response', 'failed hydration']) test(`${failure} ca
     // Server committed, but client never received its response.
     return route.abort('failed');
   });
-  await page.goto('/'); await page.getByRole('button', { name: /^(Choose an allocation plan|Chọn kiểu phân bổ)$/ }).click();
+  await page.goto('/'); await openJars(page); await page.getByRole('button', { name: /^(Choose an allocation plan|Chọn kiểu phân bổ)$/ }).click();
   await page.getByRole('button', { name: /^Community jar templates ·/ }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Use template', exact: true }).click();

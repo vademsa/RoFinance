@@ -76,17 +76,17 @@ export const HistoricalBalanceModal: React.FC<Props> = ({ isOpen, onClose, onSav
       </div>
       <form onSubmit={submit} className="space-y-4">
         <label className="block text-xs font-bold text-zinc-300">{t('Ngày thuộc chu kỳ cần đối soát', 'Date in the cycle to reconcile')}
-          <input type="date" className="form-input mt-1" value={date} max={toLocalDateKey(maxDate)}
+          <input required type="date" className="form-input mt-1" value={date} max={toLocalDateKey(maxDate)}
             onChange={(event) => { setDate(event.target.value); setError(''); }}/></label>
         {isHistorical && <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-xs text-indigo-200">
           {t('Chu kỳ lương:', 'Salary cycle:')} {startKey} – {next && toLocalDateKey(next)}
         </div>}
         <label className="block text-xs font-bold text-zinc-300">{t('Hũ tài chính', 'Financial jar')}
-          <select className="form-input mt-1" value={jarId} onChange={(event) => { setJarId(event.target.value); setAmount(''); }}>
+          <select required className="form-input mt-1" value={jarId} onChange={(event) => { setJarId(event.target.value); setAmount(''); }}>
             {jars.map((jar) => <option value={jar.id} key={jar.id}>{jar.name} ({jar.code})</option>)}
           </select></label>
         <label className="block text-xs font-bold text-zinc-300">{t('Số dư đầu chu kỳ', 'Opening balance')}
-          <CurrencyInput value={amount} onValueChange={setAmount} min={0} hideAmount={isAmountsHidden}
+          <CurrencyInput required value={amount} onValueChange={setAmount} min={0} hideAmount={isAmountsHidden}
             className="form-input mt-1 w-full" /></label>
         {snapshot && <p className="text-xs text-zinc-400">{t('Số dư đầu kỳ đã lưu:', 'Saved opening balance:')} {formatVND(snapshot.manualOpeningBalance ?? snapshot.openingCarryover, isAmountsHidden)}</p>}
         <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigationState } from '../hooks/useNavigationState';
 import { Toast } from './Toast';
 import {
   X,
@@ -58,14 +59,14 @@ export const DebtManagementModal: React.FC<DebtManagementModalProps> = ({
   onApplyNewJarAllocations,
   isAmountsHidden = false,
 }) => {
-  const [isAddingNew, setIsAddingNew] = useState(false);
+  const [isAddingNew, setIsAddingNew] = useNavigationState('overlay.debts.add', false);
   const [reallocateStrategy, setReallocateStrategy] = useState<'FFA' | 'PROPORTIONAL'>('PROPORTIONAL');
   const [affectedJarCodes, setAffectedJarCodes] = useState<string[]>(() => jars.filter(jar => jar.code !== 'DEBT').map(jar => jar.code));
   const [lockGiveJar, setLockGiveJar] = useState(false);
   const [fixedGiveAmount, setFixedGiveAmount] = useState<number | ''>(
     () => jars.find((jar) => jar.code === 'GIVE')?.cycleAllocation ?? ''
   );
-  const [proposal, setProposal] = useState<{ key: string; jars: Jar[] } | null>(null);
+  const [proposal, setProposal] = useNavigationState<{ key: string; jars: Jar[] } | null>('overlay.debts.proposal', null);
   const [allocationNotice, setAllocationNotice] = useState('');
   const language = getRuntimePreferences().language;
   const t = (vi: string, en: string) => language === 'en' ? en : vi;

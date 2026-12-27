@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Search, Trash2, PlusCircle, Landmark, RefreshCw, WalletCards, CalendarRange, Pencil, FileUp, ListPlus } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Search, Trash2, PlusCircle, Landmark, RefreshCw, WalletCards, CalendarRange, Pencil, FileUp, ListPlus, BarChart3, X } from 'lucide-react';
 import { BankAccount, Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
 import { formatVND, formatDateVI } from '../utils/formatters';
 import { CurrencyInput } from './CurrencyInput';
@@ -20,10 +20,13 @@ import {
   parseLocalDate,
   toLocalDateKey,
 } from '../utils/monthlyCycle';
+import { getChartCategoryTransactions, type CategoryFocus } from '../utils/categoryChartView';
+import { localizeText } from './TranslationLayer';
 import { groupTransactionsByDate } from '../utils/transactionHistory';
 import { getRuntimePreferences } from '../lib/preferences';
 import { getHistoricalSummaryForDate } from '../utils/historicalBalances';
 import { isBankOnlyIncome, isBankOnlyExpense, isBankOnlyTransaction, isBankTransfer } from '../../shared/transactions';
+import { loanTransactionLabel, loanDescription } from '../../shared/lending';
 
 
 const formatTransactionGroupDate = (dateKey: string) => {
@@ -57,6 +60,9 @@ interface TransactionListProps {
   monthlySummaries: MonthlyCycleSummary[];
   resetDay: number;
   activeJarIds: string[];
+  categoryFocus?: CategoryFocus | null;
+  onClearCategoryFocus?: () => void;
+  onBackToAnalytics?: () => void;
 }
 
 export const TransactionList: React.FC<TransactionListProps> = ({
@@ -76,12 +82,26 @@ export const TransactionList: React.FC<TransactionListProps> = ({
   monthlySummaries,
   resetDay,
   activeJarIds,
+  categoryFocus = null,
+  onClearCategoryFocus,
+  onBackToAnalytics,
 }) => {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedJarFilter, setSelectedJarFilter] = useState<string>('ALL');
-  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('ALL');
-  const [selectedCycleId, setSelectedCycleId] = useState<string>('CURRENT_CYCLE');
+  const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>(categoryFocus?.type || 'ALL');
+  const [selectedCycleId, setSelectedCycleId] = useState<string>(
+    !categoryFocus || categoryFocus.cycleId === 'CURRENT' ? 'CURRENT_CYCLE' : `CYCLE:${categoryFocus.cycleId}`);
+  const focusPanel = useRef<HTMLDivElement>(null);
+  // Coming from a chart, land on the filtered rows rather than the account balances.
+  useEffect(() => {
+    if (!categoryFocus) return;
+    const frame = window.requestAnimationFrame(() => {
+      focusPanel.current?.scrollIntoView({ block: 'start' });
+      focusPanel.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
   const [balanceInputs, setBalanceInputs] = useState<Record<string, number | ''>>({});
   const [savingAccountId, setSavingAccountId] = useState<string | null>(null);
   const [balanceMessage, setBalanceMessage] = useState('');
@@ -127,7 +147,12 @@ export const TransactionList: React.FC<TransactionListProps> = ({
           return getCycleTransactions(transactions, start, end);
         })();
 
-  const filteredTransactions = selectedCycleTransactions.filter((tx) => {
+  // Same matching rule as the chart, so the rows always add up to the slice.
+  const focusedTransactions = categoryFocus
+    ? getChartCategoryTransactions(selectedCycleTransactions, categoryFocus.type, categoryFocus.names)
+    : selectedCycleTransactions;
+  const localizeCategory = (name: string) => localizeText(name, isEnglish ? 'en' : 'vi');
+  const filteredTransactions = focusedTransactions.filter((tx) => {
     const matchesSearch =
       tx.description.toLowerCase().includes(searchTerm.toLowerCase()) ||
       tx.category.toLowerCase().includes(searchTerm.toLowerCase());
@@ -143,9 +168,11 @@ export const TransactionList: React.FC<TransactionListProps> = ({
       income: totals.income + group.income,
       expense: totals.expense + group.expense,
       transfer: totals.transfer + group.transfer,
+      lent: totals.lent + (group.lent || 0),
+      recovered: totals.recovered + (group.recovered || 0),
       count: totals.count + group.transactions.length,
     }),
-    { income: 0, expense: 0, transfer: 0, count: 0 },
+    { income: 0, expense: 0, transfer: 0, lent: 0, recovered: 0, count: 0 },
   );
   const currentCycleEndInclusive = new Date(currentCycleEnd);
   currentCycleEndInclusive.setDate(currentCycleEndInclusive.getDate() - 1);
@@ -227,9 +254,23 @@ export const TransactionList: React.FC<TransactionListProps> = ({
           </button>
           <button onClick={onOpenStatementImport} className="flex items-center gap-1.5 rounded-xl border border-zinc-600 px-3 py-2.5 text-xs font-bold text-zinc-200 hover:border-indigo-400"><FileUp className="h-4 w-4"/>{isEnglish ? 'Import statement' : 'Nhập sao kê'}</button>
           <button onClick={onOpenBulkEntry} className="flex items-center gap-1.5 rounded-xl border border-zinc-600 px-3 py-2.5 text-xs font-bold text-zinc-200 hover:border-indigo-400"><ListPlus className="h-4 w-4"/>{isEnglish ? 'Bulk entry' : 'Ghi hàng loạt'}</button>
-          <button onClick={() => onOpenTransactionModal(selectedSummary?.cycleStart)} className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500"><PlusCircle className="h-4 w-4"/>{isEnglish ? 'New transaction' : 'Ghi Nhận Giao Dịch Mới'}</button>
+          <button id="new-transaction-button" onClick={() => onOpenTransactionModal(selectedSummary?.cycleStart)} className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-lg shadow-indigo-600/20 hover:bg-indigo-500"><PlusCircle className="h-4 w-4"/>{isEnglish ? 'New transaction' : 'Ghi Nhận Giao Dịch Mới'}</button>
         </div>
       </div>
+
+      {categoryFocus && <div ref={focusPanel} tabIndex={-1} role="group" data-no-translate="true" aria-label={isEnglish ? 'Category filter' : 'Lọc theo danh mục'}
+        className="flex scroll-mt-36 flex-col gap-3 rounded-2xl border border-indigo-500/40 bg-indigo-500/10 p-3 focus:outline-none sm:flex-row sm:items-center sm:justify-between md:scroll-mt-28">
+        <div className="min-w-0 text-xs text-zinc-300">
+          {isEnglish ? 'Category' : 'Danh mục'}: <strong className="break-words text-sm text-white [overflow-wrap:anywhere]">{categoryFocus.isCustom ? categoryFocus.label : localizeCategory(categoryFocus.label)}</strong>
+          {categoryFocus.names.length > 1 && <p className="mt-1 break-words text-[11px] text-zinc-400">{categoryFocus.names.map(name => customCategories.some(item => item.name === name) ? name : localizeCategory(name)).join(' · ')}</p>}
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {onBackToAnalytics && <button type="button" onClick={onBackToAnalytics} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-600 px-3 text-xs font-bold text-zinc-200 transition-colors hover:border-indigo-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <BarChart3 className="h-4 w-4" aria-hidden="true" />{isEnglish ? 'Back to analytics' : 'Về thống kê'}</button>}
+          <button type="button" onClick={onClearCategoryFocus} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-zinc-600 px-3 text-xs font-bold text-zinc-200 transition-colors hover:border-indigo-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+            <X className="h-4 w-4" aria-hidden="true" />{isEnglish ? 'Clear category' : 'Bỏ lọc danh mục'}</button>
+        </div>
+      </div>}
 
       {/* Filters Bar */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 bg-[#1c1c20] p-3 rounded-2xl border border-zinc-800">
@@ -311,6 +352,8 @@ export const TransactionList: React.FC<TransactionListProps> = ({
             <div><span className="text-zinc-500">Thu</span><strong className="ml-1.5 font-mono text-emerald-300">+{formatVND(visibleTotals.income, isAmountsHidden)}</strong></div>
             <div><span className="text-zinc-500">Chi</span><strong className="ml-1.5 font-mono text-rose-300">-{formatVND(visibleTotals.expense, isAmountsHidden)}</strong></div>
             <div><span className="text-zinc-500">Chuyển</span><strong className="ml-1.5 font-mono text-sky-300">{formatVND(visibleTotals.transfer, isAmountsHidden)}</strong></div>
+            {visibleTotals.lent > 0 && <div data-no-translate="true" className="text-sky-300">{isEnglish ? 'Lent' : 'Cho vay'} <strong className="font-mono">−{formatVND(visibleTotals.lent, isAmountsHidden)}</strong></div>}
+            {visibleTotals.recovered > 0 && <div data-no-translate="true" className="text-sky-300">{isEnglish ? 'Principal recovered' : 'Thu hồi gốc'} <strong className="font-mono">+{formatVND(visibleTotals.recovered, isAmountsHidden)}</strong></div>}
           </div>
         </div>
       </section>
@@ -385,7 +428,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                     ? historicalIds.has(tx.jarId)
                     : tx.type === 'income' && Boolean(tx.allocations?.length) &&
                       tx.allocations!.every((allocation) => historicalIds.has(allocation.jarId));
-                  const canModify = !referencesArchivedJar && (!tx.salaryCycleStart || isCurrentCycleTransaction) && (
+                  const canModify = Boolean(tx.loanId) || !referencesArchivedJar && (!tx.salaryCycleStart || isCurrentCycleTransaction) && (
                     isCurrentCycleTransaction ||
                     (isPreviousCycleTransaction && tx.type !== 'transfer' && (isBankOnlyTransaction(tx) || hasValidPreviousSnapshot))
                   );
@@ -407,7 +450,8 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                     <tr key={tx.id} aria-describedby={`transaction-date-${group.date}`} className="hover:bg-[#1c1c20] transition-colors">
                       <td className="p-3.5 font-mono text-zinc-400">{formatDateVI(tx.date)}</td>
                       <td className="p-3.5">
-                        <div data-no-translate="true" className="font-bold text-white">{tx.description}</div>
+                        <div data-no-translate="true" className="font-bold text-white">{loanDescription(tx, isEnglish)}</div>
+                        {tx.loanId && <span data-no-translate="true" className="text-[10px] font-bold text-sky-300">{loanTransactionLabel(tx, isEnglish)}</span>}
                         <div className="text-[11px] text-zinc-400 flex items-center space-x-1 mt-0.5">
                           <CategoryIcon name={categoryIcon} className="h-3 w-3 text-zinc-500" />
                           <span data-no-translate={isCustomCategory ? 'true' : undefined}>{tx.category}</span>
@@ -430,7 +474,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                               );
                             })}
                           </div>
-                        ) : isTransfer && (jar || transferToJar) ? (
+                        ) : tx.loanId ? <span data-no-translate="true" className="text-xs text-sky-300">{jar?.name || (isEnglish ? 'Outside jars' : 'Ngoài hũ')}</span> : isTransfer && (jar || transferToJar) ? (
                           <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold">
                             <span className="rounded-full px-2 py-1 text-white" style={{ backgroundColor: jar?.color || '#52525b' }}>{jar?.code || '?'}</span>
                             <span className="text-sky-400">→</span>
@@ -456,7 +500,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                       </td>
                       <td className="p-3.5 text-right font-black font-mono text-sm">
                         <span className={isIncome ? 'text-emerald-400' : isTransfer ? 'text-sky-400' : 'text-zinc-100'}>
-                          {isIncome ? '+' : isTransfer ? '↔ ' : '-'}{formatVND(tx.amount, isAmountsHidden)}
+                          {isIncome || tx.loanComponent === 'principal' ? '+' : tx.loanComponent === 'disbursement' ? '−' : isTransfer ? '↔ ' : '-'}{formatVND(tx.amount, isAmountsHidden)}
                         </span>
                       </td>
 

@@ -15,7 +15,7 @@ test('isolated PostgreSQL: duplicate economy is atomic, idempotent, owner-scoped
     try {
       await admin.query(`CREATE SCHEMA ${schema}`);
       pool = new pg.Pool({ ...config, options: `-c search_path=${schema}` });
-      await pool.query('CREATE TABLE users(id UUID PRIMARY KEY); CREATE TABLE user_data(user_id UUID PRIMARY KEY REFERENCES users(id),data JSONB NOT NULL)');
+      await pool.query('CREATE TABLE users(id UUID PRIMARY KEY); CREATE TABLE user_data(user_id UUID PRIMARY KEY REFERENCES users(id),data JSONB NOT NULL, revision BIGINT NOT NULL DEFAULT 0)');
       await pool.query(CHARACTER_SCHEMA_SQL);
       const owner = randomUUID(), other = randomUUID();
       await pool.query('INSERT INTO users(id) VALUES($1),($2)', [owner, other]);

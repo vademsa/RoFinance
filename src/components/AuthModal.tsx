@@ -99,6 +99,8 @@ interface AuthModalProps {
   user?: AuthUser | null;
   onAuthChanged: (user: AuthUser | null, expectedUserId?: string | null) => void;
   onLogoutWarning?: (warning: string) => void;
+  /** Entries of a Google Sheet user that have not reached the sheet yet. */
+  unsentEntries?: { check: () => Promise<'waiting' | 'conflict' | null>; send: () => Promise<void>; drop: () => Promise<void> };
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -107,6 +109,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   user,
   onAuthChanged,
   onLogoutWarning,
+  unsentEntries,
 }) => {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -115,6 +118,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [successMsg, setSuccessMsg] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const signOutInFlight = useRef(false);
+  const [unsent, setUnsent] = useState<'waiting' | 'conflict' | null>(null);
   const [isProcessingAvatar, setIsProcessingAvatar] = useState(false);
   const [providers, setProviders] = useState({ google: false, apple: false });
   const [displayName, setDisplayName] = useState('');
@@ -131,6 +135,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setAvatarDataUrl(undefined);
       setErrorMsg('');
       setSuccessMsg('');
+      setUnsent(null);
     }
   }, [isOpen, user?.id, user?.displayName, user?.avatarUrl]);
 
@@ -166,8 +171,25 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  const handleSignOut = async () => {
+  // Entries that never reached Google would be stranded here, so the owner decides first.
+  const requestSignOut = async (choice?: 'send' | 'drop') => {
     if (signOutInFlight.current || isLoading) return;
+    setErrorMsg('');
+    setIsLoading(true);
+    let remaining: typeof unsent = null;
+    try {
+      if (choice === 'send') await unsentEntries?.send();
+      if (choice === 'drop') await unsentEntries?.drop();
+      remaining = await unsentEntries?.check() || null;
+    } catch { remaining = unsent || 'waiting'; }
+    setIsLoading(false);
+    setUnsent(remaining);
+    if (!remaining) await handleSignOut();
+    else if (choice === 'send') setErrorMsg('Vẫn chưa gửi được lên Google Sheet. Thử lại sau ít phút.');
+  };
+
+  const handleSignOut = async () => {
+    if (signOutInFlight.current) return;
     signOutInFlight.current = true;
     setIsLoading(true);
     const ownerId = user?.id || null;
@@ -369,9 +391,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </form>
 
               <div className="h-px bg-zinc-800" />
+              {unsent && <div role="alert" className="space-y-3 rounded-xl border border-amber-500/40 p-4">
+                <p className="text-sm leading-relaxed text-zinc-200">{unsent === 'waiting' ? 'Có khoản ghi chưa gửi được lên Google Sheet. Nếu bỏ, các khoản này sẽ mất.' : 'Còn một bản chưa gửi. Bạn có thể tải về trong Cài đặt → Nơi lưu dữ liệu. Nếu bỏ, bản này sẽ mất.'}</p>
+                <div className="flex flex-wrap gap-2">
+                  {unsent === 'waiting' && <button type="button" disabled={isLoading} onClick={() => void requestSignOut('send')} className="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-50">Gửi rồi đăng xuất</button>}
+                  <button type="button" disabled={isLoading} onClick={() => void requestSignOut('drop')} className="min-h-11 rounded-xl border border-rose-500/40 px-4 text-sm font-bold text-rose-300 hover:bg-rose-600/10 disabled:opacity-50">Bỏ và đăng xuất</button>
+                  <button type="button" disabled={isLoading} onClick={() => setUnsent(null)} className="min-h-11 rounded-xl border border-zinc-700 px-4 text-sm font-bold text-zinc-200 hover:bg-zinc-800 disabled:opacity-50">Ở lại</button>
+                </div>
+              </div>}
               <button
-                onClick={handleSignOut}
-                disabled={isLoading}
+                onClick={() => void requestSignOut()}
+                disabled={isLoading || Boolean(unsent)}
                 className="w-full py-2.5 bg-rose-600/10 hover:bg-rose-600/20 text-rose-300 border border-rose-500/20 font-bold text-xs rounded-xl transition-all flex items-center justify-center space-x-2 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <LogOut className="w-4 h-4 text-rose-400" />

@@ -1,8 +1,9 @@
+import { NOTICE_REFERENCE_PREFIX } from '../../shared/bankNotice';
 import React, { useEffect, useMemo, useState } from 'react';
 import { FileUp, Plus, Trash2, X } from 'lucide-react';
 import type { BankAccount, Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
 import { getTransactionCategories } from '../constants/categories';
-import { getJarsLinkedToBankAccount, normalizeAccountNumber, syncBankAccountsWithJars } from '../utils/bankAccounts';
+import { getJarTransactionAccountId, getJarsLinkedToBankAccount, normalizeAccountNumber, syncBankAccountsWithJars } from '../utils/bankAccounts';
 import { getBackdatableJarIds, getFinancialCycleStart, isDateInCycle, parseLocalDate, toLocalDateKey } from '../utils/monthlyCycle';
 import { getHistoricalSummaryForDate } from '../utils/historicalBalances';
 import { detectStatementSheet, filterStatementRowsByDateRange, parseStatementAmount, parseStatementDate, parseStatementRows, statementBankId, type StatementColumn, type StatementRow, type StatementSheet } from '../utils/statementImport';
@@ -33,6 +34,7 @@ const normalizedDescription = (text: string) => text.trim().toLocaleLowerCase('v
 export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave, transactions, jars, bankAccounts,
   categories, monthlySummaries, resetDay, isAmountsHidden }) => {
   const [accountId, setAccountId] = useState('');
+  const [accountManuallyChosen, setAccountManuallyChosen] = useState(false);
   const [sheet, setSheet] = useState<StatementSheet | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [parseErrors, setParseErrors] = useState<string[]>([]);
@@ -64,8 +66,15 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
       amount: 0, description: '', reference: '', jarId: firstJar?.id || '',
       categoryId: initialCategory?.id || '', selected: true, isPlaceholder: true }] : []);
     setParseErrors([]); setError(''); setPasteValue(''); setFromDate(''); setToDate(''); setRangeSkipped(0);
-    setAccountId(mode === 'bulk' ? 'CASH' : importAccounts[0]?.id || '');
+    setAccountManuallyChosen(false);
+    setAccountId(mode === 'bulk' ? getJarTransactionAccountId(firstJar ? [firstJar] : [], importAccounts) : importAccounts[0]?.id || '');
   }, [mode]);
+  useEffect(() => {
+    if (mode !== 'bulk' || accountManuallyChosen) return;
+    const selectedJars = drafts.filter(item => item.selected).map(item => jars.find(jar => jar.id === item.jarId));
+    const linkedId = selectedJars.some(jar => !jar) ? '' : getJarTransactionAccountId(selectedJars.filter((jar): jar is Jar => Boolean(jar)), importAccounts);
+    setAccountId(current => linkedId === 'CASH' ? current || 'CASH' : linkedId);
+  }, [mode, drafts, jars, importAccounts, accountManuallyChosen]);
   if (!mode) return null;
 
   const message = (vi: string, en: string) => isEnglish ? en : vi;
@@ -94,7 +103,11 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
       const possibleDuplicate = transactions.some((tx) => tx.date === item.date && tx.type === item.type &&
         tx.amount === item.amount && normalizedDescription(tx.description) === normalizedDescription(item.description));
       const hardDuplicate = Boolean(bankId && (existingBankIds.has(bankId) || seenRefs.has(bankId)));
-      const softDuplicate = !bankId && (possibleDuplicate || seenFallback.has(fallback));
+      // A statement line has its own reference, so match alerts by account, day and amount.
+      const fromNotice = Boolean(chosenAccount) && transactions.some((tx) => tx.bankTransactionId?.startsWith(NOTICE_REFERENCE_PREFIX) &&
+        tx.type === item.type && tx.amount === item.amount && (!tx.bankAccountId || tx.bankAccountId === chosenAccount!.id) &&
+        Math.abs(Date.parse(tx.date) - Date.parse(item.date)) <= 86_400_000);
+      const softDuplicate = fromNotice || !bankId && (possibleDuplicate || seenFallback.has(fallback));
       if (bankId) seenRefs.add(bankId); else seenFallback.add(fallback);
       const options = mode === 'statement' && chosenAccount
         ? statementJars(item.date, chosenAccount) : availableJars(item.date);
@@ -103,6 +116,7 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
         categoryId: jarId ? defaultCategoryId(item.type, jarId) : '',
         selected: mode === 'bulk' && !hardDuplicate && !softDuplicate && item.date <= today,
         warning: hardDuplicate ? message('Đã nhập mã bút toán này', 'Bank reference already imported')
+          : fromNotice ? message('Có thể đã lưu từ thông báo ngân hàng', 'May already be saved from a bank alert')
           : softDuplicate ? message('Có thể trùng giao dịch đã có', 'Possible duplicate') : undefined };
     });
   };
@@ -155,7 +169,9 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
     setParseErrors(parsed.errors.slice(0, 12));
     applyDateRange(parsed.rows);
   };
-  const update = (key: string, patch: Partial<Draft>) => setDrafts((current) => current.map((item) => {
+  const update = (key: string, patch: Partial<Draft>) => {
+    if (mode === 'bulk' && patch.jarId !== undefined) setAccountManuallyChosen(false);
+    setDrafts((current) => current.map((item) => {
     if (item.key !== key) return item;
     const next = { ...item, ...patch, isPlaceholder: false };
     if (patch.jarId !== undefined || patch.type !== undefined) {
@@ -165,7 +181,8 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
       }
     }
     return next;
-  }));
+    }));
+  };
   const addEmptyBulkRow = () => {
     if (drafts.length >= MAX_ROWS) { setError(message('Tối đa 1.000 dòng.', 'Maximum 1,000 rows.')); return; }
     const jarId = jars[0]?.id || '';
@@ -207,6 +224,7 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
   };
   const validate = (item: Draft) => {
     if (!item.selected) return '';
+    if (!account && (mode === 'statement' || accountId !== 'CASH')) return message('Chọn tài khoản thực tế hoặc tiền mặt cho lô giao dịch.', 'Select the actual account or cash for this batch.');
     if (!item.date || item.date > today || !parseLocalDate(item.date)) return message('Ngày giao dịch không hợp lệ hoặc nằm trong tương lai.', 'Invalid or future transaction date.');
     const options = jarOptions(item.date);
     if (!options.some((jar) => jar.id === item.jarId)) return message('Chọn hũ hợp lệ.', 'Select a valid jar.');
@@ -280,20 +298,22 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
       </header>
       <div className="space-y-4 overflow-y-auto p-4 sm:p-6">
         {mode === 'bulk' && <label className="block text-xs font-semibold">{message('Tài khoản thu/chi cho lô giao dịch', 'Receiving/spending account for this batch')}
-          <select className="form-input mt-1" value={accountId} onChange={event => setAccountId(event.target.value)}>
+          <select required id="bulk-bank-account" className="form-input mt-1" value={accountId} onChange={event => { setAccountManuallyChosen(true); setAccountId(event.target.value); }}>
+            <option value="" disabled>{message('Chọn tài khoản hoặc tiền mặt', 'Choose an account or cash')}</option>
             <option value="CASH">{message('Tiền mặt · không tác động ngân hàng', 'Cash · no bank effect')}</option>
             {importAccounts.map(a => <option key={a.id} value={a.id}>{a.bankName} · {a.accountNumber}</option>)}
           </select></label>}
+        {mode === 'bulk' && !accountId && <p role="status" className="text-xs text-amber-400">{message('Các hũ không dùng chung một tài khoản. Hãy chọn tài khoản thực tế cho lô này; nếu dùng nhiều tài khoản, ghi từng lô riêng.', 'These jars do not share one account. Select the actual account for this batch; use separate batches for different accounts.')}</p>}
         {mode === 'statement' ? <>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs font-semibold">{message('Tài khoản nhận sao kê', 'Statement account')}
-              <select className="form-input mt-1" value={accountId} onChange={(event) => { setAccountId(event.target.value); setSheet(null); setDrafts([]); }}>
+              <select aria-required="true" className="form-input mt-1" value={accountId} onChange={(event) => { setAccountId(event.target.value); setSheet(null); setDrafts([]); }}>
                 <option value="">{message('Chọn tài khoản', 'Select account')}</option>
                 {importAccounts.map((item) => <option key={item.id} value={item.id}>{item.bankName} · {item.accountNumber} · {getJarsLinkedToBankAccount(jars, item).length} {message('hũ', 'jars')}</option>)}
               </select></label>
             <label className="text-xs font-semibold">{message('Tệp CSV / XLS / XLSX (tối đa 5 MB)', 'CSV / XLS / XLSX file (max 5 MB)')}
               <span className={`form-input mt-1 flex items-center gap-2 ${!account ? 'opacity-50' : ''}`}><FileUp size={16}/>{busy ? message('Đang đọc...', 'Reading...') : message('Chọn sao kê', 'Choose statement')}</span>
-              <input type="file" accept=".csv,.xls,.xlsx" className="sr-only" disabled={!account || busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void readFile(file); event.target.value = ''; }}/>
+              <input aria-required="true" type="file" accept=".csv,.xls,.xlsx" className="sr-only" disabled={!account || busy} onChange={(event) => { const file = event.target.files?.[0]; if (file) void readFile(file); event.target.value = ''; }}/>
             </label>
           </div>
           <div className="grid gap-3 rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 sm:grid-cols-2">
@@ -330,7 +350,7 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
             <p className="mb-2 font-bold">{sheet.format === 'techcombank' ? 'Techcombank' : message('Ánh xạ cột', 'Column mapping')} · {message('hàng tiêu đề', 'header row')} {sheet.headerRow + 1}</p>
             <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">{(['date', 'description', 'debit', 'credit', 'reference'] as StatementColumn[]).map((column) =>
               <label key={column}>{({ date: message('Ngày', 'Date'), description: message('Diễn giải', 'Description'), debit: message('Chi', 'Debit'), credit: message('Thu', 'Credit'), reference: message('Mã bút toán', 'Reference') })[column]}
-                <select className="form-input mt-1" value={sheet.mapping[column]} onChange={(event) => remap(column, Number(event.target.value))}>
+                <select className="form-input mt-1" aria-required={column === 'date' || column === 'description'} value={sheet.mapping[column]} onChange={(event) => remap(column, Number(event.target.value))}>
                   <option value={-1}>{message('Không có', 'None')}</option>
                   {sheet.rows[sheet.headerRow].map((cell, index) => cell.trim() && <option key={index} value={index}>{cell.replace(/\s+/g, ' ').slice(0, 38)}</option>)}
                 </select></label>)}</div>
@@ -369,20 +389,20 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
             return <div key={item.key} className="rounded-xl border border-zinc-700 bg-[#1c1c20] p-3 text-xs">
               <div className="grid gap-2 sm:grid-cols-[auto_125px_110px_120px_minmax(150px,1fr)] sm:items-end">
                 <label className="flex items-center gap-2"><input type="checkbox" checked={item.selected} disabled={Boolean(item.warning?.includes('mã bút toán') || item.warning?.includes('reference already'))} onChange={(event) => update(item.key, { selected: event.target.checked })}/><span>#{mode === 'bulk' ? index + 1 : item.rowNumber}</span></label>
-                <label>{message('Ngày', 'Date')}<input type="date" className="form-input mt-1" value={item.date} max={today} onChange={(event) => {
+                <label>{message('Ngày', 'Date')}<input type="date" className="form-input mt-1" aria-required={item.selected} value={item.date} max={today} onChange={(event) => {
                   const nextDate = event.target.value;
                   const nextOptions = jarOptions(nextDate);
                   const nextJarId = nextOptions.some((entry) => entry.id === item.jarId)
                     ? item.jarId : nextOptions[0]?.id || '';
                   update(item.key, nextJarId === item.jarId ? { date: nextDate } : { date: nextDate, jarId: nextJarId });
                 }}/></label>
-                <label>{message('Loại', 'Type')}<select className="form-input mt-1" value={item.type} disabled={mode === 'statement'} onChange={(event) => update(item.key, { type: event.target.value as 'income' | 'expense' })}><option value="expense">{message('Chi', 'Expense')}</option><option value="income">{message('Thu', 'Income')}</option></select></label>
-                <label>{message('Số tiền', 'Amount')}<input className="form-input mt-1" type={isAmountsHidden ? 'password' : 'number'} inputMode="numeric" value={item.amount || ''} disabled={mode === 'statement'} onChange={(event) => update(item.key, { amount: Number(event.target.value) })}/></label>
-                <label>{message('Diễn giải', 'Description')}<input className="form-input mt-1" value={item.description} onChange={(event) => update(item.key, { description: event.target.value.slice(0, 500) })}/></label>
+                <label>{message('Loại', 'Type')}<select className="form-input mt-1" aria-required={item.selected} value={item.type} disabled={mode === 'statement'} onChange={(event) => update(item.key, { type: event.target.value as 'income' | 'expense' })}><option value="expense">{message('Chi', 'Expense')}</option><option value="income">{message('Thu', 'Income')}</option></select></label>
+                <label>{message('Số tiền', 'Amount')}<input className="form-input mt-1" type={isAmountsHidden ? 'password' : 'number'} inputMode="numeric" aria-required={item.selected} value={item.amount || ''} disabled={mode === 'statement'} onChange={(event) => update(item.key, { amount: Number(event.target.value) })}/></label>
+                <label>{message('Diễn giải', 'Description')}<input className="form-input mt-1" aria-required={item.selected} value={item.description} onChange={(event) => update(item.key, { description: event.target.value.slice(0, 500) })}/></label>
               </div>
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <label>{message('Hũ', 'Jar')}<select className="form-input mt-1" value={item.jarId} onChange={(event) => update(item.key, { jarId: event.target.value })}><option value="">{message('Chọn hũ', 'Select jar')}</option>{options.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>
-                <label>{message('Danh mục', 'Category')}<select className="form-input mt-1" value={item.categoryId} onChange={(event) => update(item.key, { categoryId: event.target.value })}><option value="">{message('Chọn danh mục', 'Select category')}</option>{categoryOptions.map((entry) => <option key={entry.id} value={entry.id} data-no-translate={entry.isCustom ? 'true' : undefined}>{entry.name}</option>)}</select></label>
+                <label>{message('Hũ', 'Jar')}<select className="form-input mt-1" aria-required={item.selected} value={item.jarId} onChange={(event) => update(item.key, { jarId: event.target.value })}><option value="">{message('Chọn hũ', 'Select jar')}</option>{options.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>
+                <label>{message('Danh mục', 'Category')}<select className="form-input mt-1" aria-required={item.selected} value={item.categoryId} onChange={(event) => update(item.key, { categoryId: event.target.value })}><option value="">{message('Chọn danh mục', 'Select category')}</option>{categoryOptions.map((entry) => <option key={entry.id} value={entry.id} data-no-translate={entry.isCustom ? 'true' : undefined}>{entry.name}</option>)}</select></label>
               </div>
               {mode === 'bulk' && <div className="mt-2 flex justify-end"><button type="button" onClick={() => removeBulkRow(item.key)} aria-label={message(`Xóa dòng ${index + 1}`, `Delete row ${index + 1}`)} className="inline-flex items-center gap-1 rounded-lg border border-rose-500/40 px-2.5 py-1.5 font-semibold text-rose-300 transition-colors hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"><Trash2 size={14}/>{message('Xóa dòng', 'Delete row')}</button></div>}
               {(draftWarning(item) || validation) && <p className="mt-2 text-amber-300">{draftWarning(item) || validation}</p>}

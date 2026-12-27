@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Jar, MonthlyCycleSummary, Transaction } from '../../src/types';
 import { buildAnalyticsCycles, getCategoryTotals, getCategoryTransactions, getRecentCycleTotals } from '../../src/utils/analytics';
+import { createMonthlyCycleSummary } from '../../src/utils/monthlyCycle';
+import { replayHistoricalBalances } from '../../src/utils/historicalBalances';
 
 const jar: Jar = {
   id: 'nec',
@@ -207,6 +209,22 @@ test('completed-cycle trend retains a historical total when transaction details 
   });
   assert.equal(cycles[0].expense, 1_000);
   assert.equal(cycles[0].net, 6_000);
+});
+
+test('backdated rows for one jar never zero the saved spending of jars without transaction details', () => {
+  const other = { ...jar, id: 'other-jar', code: 'PLAY', name: 'Other' };
+  const saved = createMonthlyCycleSummary(new Date(2026, 7, 25), new Date(2026, 8, 25), [
+    transaction('a', 'expense', '2026-09-01', 100, 'Ăn uống'),
+    { ...transaction('b', 'expense', '2026-09-02', 200, 'Ăn uống'), jarId: other.id },
+  ], [jar, other], 7_000);
+  const imported = transaction('imported', 'expense', '2026-09-03', 50, 'Ăn uống');
+  const replayed = replayHistoricalBalances([{ ...saved, transactionCount: 0 }], [imported], [jar, other], 25,
+    new Map([['2026-08-25', { jarIds: new Set([jar.id]), expenseByJarDelta: { [jar.id]: 50 }, transactionCountDelta: 1 }]]),
+    new Date(2026, 8, 28));
+  const [cycle] = buildAnalyticsCycles({ jars: [jar, other], jarRegistry: [jar, other], transactions: [imported],
+    summaries: replayed.summaries, monthlyIncome: 0, resetDay: 25, now: new Date(2026, 8, 28) });
+  assert.deepEqual(cycle.jars.map((row) => row.spent), [150, 200]);
+  assert.equal(cycle.expense, 350);
 });
 
 test('current-cycle trend responds to income and expense changes without counting transfers', () => {

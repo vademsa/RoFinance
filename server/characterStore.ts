@@ -1,3 +1,4 @@
+import { appBooks, type FinanceBooks } from './financeStorage';
 import { randomInt } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { ENGAGEMENT_POINTS } from '../shared/communityPlans';
@@ -187,14 +188,14 @@ export async function syncCharacterForSavedFinance(db: PoolClient, owner: string
 }
 export class CharacterStore {
   constructor(private pool: Pool, private today: () => string = vietnamDate,
-    private draw: (state: CharacterState) => { state: CharacterState; result: DrawResult } = drawCharacter) {}
+    private draw: (state: CharacterState) => { state: CharacterState; result: DrawResult } = drawCharacter, private books: FinanceBooks = appBooks) {}
   private async withOwner<T>(owner: string, action: (db: PoolClient, state: CharacterState, data: FinanceForCharacter, today: string) => Promise<T>): Promise<T> {
     const db = await this.pool.connect();
     try {
       await db.query('BEGIN');
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [owner]);
-      const finance = await db.query<{ data: FinanceForCharacter }>('SELECT data FROM user_data WHERE user_id = $1', [owner]);
-      const data = isRecord(finance.rows[0]?.data) ? finance.rows[0].data : {};
+      const finance = await this.books.read(db, owner, { recent: true });
+      const data: FinanceForCharacter = isRecord(finance.data) ? finance.data : {};
       const saved = await db.query<{ state: CharacterState }>('SELECT state FROM character_profiles WHERE user_id = $1 FOR UPDATE', [owner]);
       const today = this.today();
       const original = activateCharacterEnrollment(saved.rows[0]?.state || newCharacter(data, today), data, today);

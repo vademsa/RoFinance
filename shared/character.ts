@@ -199,7 +199,8 @@ export function assessFinance(data: FinanceForCharacter, today: string, selected
   if (data.activeCycleStart !== cycle.start) {
     return { mood: 'steady', score: null, eligible: false, reasons: ['incomplete'], cycleStart: cycle.start, cycleEnd: cycle.end };
   }
-  const transactions = (Array.isArray(data.transactions) ? data.transactions : []).filter((item) => item?.type === 'expense' && !isBankOnlyExpense(item) && item.date >= cycle.start && item.date <= today);
+  const transactions = (Array.isArray(data.transactions) ? data.transactions : []).filter((item) =>
+    (item?.type === 'expense' && !isBankOnlyExpense(item) || item?.loanComponent === 'disbursement' && !!item.jarId) && item.date >= cycle.start && item.date <= today);
   const active = (Array.isArray(data.jars) ? data.jars : []).filter((jar) => jar && typeof jar.id === 'string');
   const archived = (Array.isArray(data.archivedJars) ? data.archivedJars : []).filter((jar) => jar && typeof jar.id === 'string' && !active.some((item) => item.id === jar.id));
   if (transactions.some((item) => !finiteMoney(item.amount) || ![...active, ...archived].some((jar) => jar.id === item.jarId))) {
@@ -207,7 +208,7 @@ export function assessFinance(data: FinanceForCharacter, today: string, selected
   }
   return assessBudgets([...active.map((jar) => ({ jar, archived: false })), ...archived.map((jar) => ({ jar, archived: true }))].map(({ jar, archived }) => ({ available: jar.targetBudget,
     spent: transactions.filter((item) => item.jarId === jar.id).reduce((sum, item) => sum + item.amount, 0), code: jar.code, archived })),
-  data.monthlyIncome || 0, cycle.start, cycle.end, today, transactions.length);
+  data.monthlyIncome || 0, cycle.start, cycle.end, today, transactions.filter(item => item.type === 'expense').length);
 }
 export function eligibleAwards(data: FinanceForCharacter, enrolledStart: string, today: string): Record<string, CycleAward> {
   const result: Record<string, CycleAward> = {};

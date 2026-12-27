@@ -3,6 +3,7 @@ export const BANK_OPTIONS = [
   { code: 'SEAB', name: 'SeaBank (Ngân hàng Đông Nam Á)', shortName: 'SeaBank' },
   { code: 'MB', name: 'MBBank (Ngân hàng Quân Đội)', shortName: 'MBBank' },
   { code: 'MOMO', name: 'Ví điện tử MoMo', shortName: 'Ví MoMo' },
+  { code: 'VIETTELMONEY', name: 'Viettel Money (ViettelPay)', shortName: 'Viettel Money', aliases: ['ViettelPay', 'Ví Viettel Money', 'Ví ViettelPay'] },
   { code: 'VCB', name: 'Vietcombank (Ngân hàng Ngoại Thương)', shortName: 'Vietcombank' },
   { code: 'VPB', name: 'VPBank (Ngân hàng Thịnh Vượng)', shortName: 'VPBank' },
   { code: 'CAKE', name: 'Cake by VPBank (Ngân hàng số Cake)', shortName: 'Cake by VPBank' },
@@ -59,7 +60,7 @@ export function findPaymentMethodByName(name: unknown) {
     .replace(/[^A-Za-z0-9]/g, '')
     .toUpperCase();
   return PAYMENT_METHOD_OPTIONS.find((method) => {
-    const aliases = [method.code, method.shortName, method.name];
+    const aliases = [method.code, method.shortName, method.name, ...('aliases' in method ? method.aliases : [])];
     return aliases.some((alias) => alias
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')

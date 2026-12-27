@@ -17,6 +17,7 @@ interface CurrencyInputProps {
   name?: string;
   disabled?: boolean;
   hideAmount?: boolean;
+  'aria-label'?: string;
 }
 
 const formatCurrency = (value: number | '') =>
@@ -89,6 +90,7 @@ export const CurrencyInput: React.FC<CurrencyInputProps> = ({
   name,
   disabled,
   hideAmount = false,
+  'aria-label': ariaLabel,
 }) => {
   const preferences = getRuntimePreferences();
   const [displayValue, setDisplayValue] = useState(() => formatCurrency(value));
@@ -107,6 +109,7 @@ export const CurrencyInput: React.FC<CurrencyInputProps> = ({
     <input
       id={id}
       name={name}
+      aria-label={ariaLabel}
       type={hideAmount ? 'password' : 'text'}
       inputMode="numeric"
       autoComplete="off"

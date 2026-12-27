@@ -93,7 +93,7 @@ test('popup is theme-safe, bounded on small screens, traps focus, closes on back
   await trigger.click();
   const dialog = page.getByRole('dialog', { name: 'Danh sách phần thưởng' });
   await expect(dialog.getByRole('button', { name: 'Đóng phần thưởng' })).toBeFocused();
-  await expect(dialog.getByRole('navigation', { name: 'Phân trang phần thưởng' })).toContainText('Trang 1 / 16');
+  await expect(dialog.getByRole('navigation', { name: 'Phân trang phần thưởng' })).toContainText(`Trang 1 / ${Math.ceil(COSMETICS.filter(item => !item.starter && !item.secret).length / 6)}`);
   for (const width of [320, 375, 768, 1280]) {
     await page.setViewportSize({ width, height: 812 });
     expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -130,7 +130,8 @@ test('won secrets appear in paginated inventory and popup, undiscovered secret i
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Legendary', exact: true }).click();
   await dialog.getByLabel('Filter item category', { exact: true }).selectOption('hat');
-  await expect(dialog.locator('.reward-prize')).toHaveCount(3);
+  // Every public legendary hat plus the owned secret one.
+  await expect(dialog.locator('.reward-prize')).toHaveCount(COSMETICS.filter(item => item.slot === 'hat' && item.rarity === 'legendary' && !item.secret).length + 1);
   await expect(dialog).toContainText('Comet crown');
   await expect(dialog).not.toContainText('Singularity crown');
 });

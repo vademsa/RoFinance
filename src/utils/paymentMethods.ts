@@ -14,7 +14,7 @@ export function migrateTransactionPaymentMethods(
   const jarById = new Map(jars.map((jar) => [jar.id, jar]));
   const migratedItems = transactions.map((transaction) => {
     const sourceJar = jarById.get(transaction.jarId);
-    const method = transaction.type === 'transfer' && !isBankTransfer(transaction)
+    const method = transaction.type === 'transfer' && !transaction.loanId && !isBankTransfer(transaction)
       ? findPaymentMethodByCode(sourceJar?.bankCode) || CASH_PAYMENT_METHOD
       : findPaymentMethodByCode(transaction.paymentMethodCode) ||
         findPaymentMethodByName(transaction.bankName) ||
@@ -30,7 +30,7 @@ export function migrateTransactionPaymentMethods(
       bankName: method.shortName,
       ...(legacyPaymentLabel ? { legacyPaymentLabel } : {}),
     };
-    if (transaction.type === 'transfer' && sourceJar) {
+    if (transaction.type === 'transfer' && !transaction.loanId && sourceJar) {
       nextTransaction.sourceBankCode = sourceJar.bankCode;
       nextTransaction.sourceAccountNumber = sourceJar.accountNumber;
       const destinationJar = jarById.get(transaction.transferToJarId || '');

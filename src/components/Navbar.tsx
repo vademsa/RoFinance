@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigationState } from '../hooks/useNavigationState';
 import { createPortal } from 'react-dom';
 import { BrandLogo } from './BrandLogo';
 import {
@@ -34,6 +35,8 @@ interface NavbarProps {
   onPreferencesChange: (preferences: AppPreferences) => void;
   isAmountsHidden?: boolean;
   onToggleHideAmounts?: () => void;
+  onOpenBankNotices?: () => void;
+  onOpenStorage?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -45,8 +48,11 @@ export const Navbar: React.FC<NavbarProps> = ({
   onPreferencesChange,
   isAmountsHidden = false,
   onToggleHideAmounts,
+  onOpenBankNotices,
+  onOpenStorage,
 }) => {
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const isSimple = preferences.experience === 'simple';
+  const [isSettingsOpen, setIsSettingsOpen] = useNavigationState('overlay.settings', false);
   const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() =>
     preferences.theme === 'system'
       ? window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
@@ -128,7 +134,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <span data-no-translate="true">{preferences.language === 'en' ? 'Transactions' : 'Giao dịch'}</span>
             </button>
-            <button
+            {!isSimple && <button
               onClick={() => setActiveTab('crypto')}
               className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5 ${
                 activeTab === 'crypto'
@@ -138,7 +144,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               <Coins className="w-3.5 h-3.5" />
               <span>Đầu Tư</span>
-            </button>
+            </button>}
             <button
               onClick={() => setActiveTab('analytics')}
               className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5 ${
@@ -159,7 +165,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               {isAmountsHidden ? <EyeOff size={16} aria-hidden="true"/> : <Eye size={16} aria-hidden="true"/>}
               <HeaderTooltip label={preferences.language === 'en' ? isAmountsHidden ? 'Show amounts' : 'Hide amounts' : isAmountsHidden ? 'Hiện tiền' : 'Ẩn tiền'}/>
             </button>}
-            {user && <button type="button" onClick={() => setActiveTab('character')}
+            {user && !isSimple && <button type="button" onClick={() => setActiveTab('character')}
               aria-label={preferences.language === 'en' ? 'Character profile' : 'Hồ sơ nhân vật'}
               className={`group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeTab === 'character' ? 'border-indigo-500 bg-indigo-500/15 text-indigo-300' : 'border-zinc-800 bg-[#1c1c20] text-zinc-400 hover:text-white'}`}>
               <Smile className="h-4 w-4"/><HeaderTooltip label={preferences.language === 'en' ? 'Character profile' : 'Hồ sơ nhân vật'}/>
@@ -190,13 +196,13 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {isNativeApp ? createPortal(<nav aria-label="Điều hướng chính" className="mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 gap-2 border-t border-zinc-800 bg-[#121214]/95 px-2 pt-2 text-[11px] font-semibold shadow-2xl backdrop-blur-lg">
+        {isNativeApp ? createPortal(<nav aria-label="Điều hướng chính" className={`mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 grid ${isSimple ? 'grid-cols-3' : 'grid-cols-4'} gap-2 border-t border-zinc-800 bg-[#121214]/95 px-2 pt-2 text-[11px] font-semibold shadow-2xl backdrop-blur-lg`}>
           {([
             ['jars', House, preferences.language === 'en' ? 'Overview' : 'Tổng quan'],
             ['transactions', ReceiptText, preferences.language === 'en' ? 'Transactions' : 'Giao dịch'],
             ['crypto', Coins, preferences.language === 'en' ? 'Investments' : 'Đầu tư'],
             ['analytics', PieChart, preferences.language === 'en' ? 'Analytics' : 'Thống kê'],
-          ] as const).map(([tab, Icon, label]) => (
+          ] as const).filter(([tab]) => !isSimple || tab !== 'crypto').map(([tab, Icon, label]) => (
             <button
               key={tab}
               type="button"
@@ -208,7 +214,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               <span data-no-translate="true">{label}</span>
             </button>
           ))}
-        </nav>, document.body) : <div className="lg:hidden grid grid-cols-4 gap-1 py-1.5 my-2 bg-[#121214] rounded-2xl border border-zinc-800 text-[10px] font-medium px-1.5">
+        </nav>, document.body) : <div className={`lg:hidden grid ${isSimple ? 'grid-cols-3 text-xs' : 'grid-cols-4 text-[10px]'} gap-1 py-1.5 my-2 bg-[#121214] rounded-2xl border border-zinc-800 font-medium px-1.5`}>
           <button
             onClick={() => setActiveTab('jars')}
             className={`py-1.5 px-1 rounded-lg ${activeTab === 'jars' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400'}`}
@@ -223,14 +229,14 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <span data-no-translate="true">{preferences.language === 'en' ? 'Transactions' : 'Giao dịch'}</span>
           </button>
-          <button
+          {!isSimple && <button
             onClick={() => setActiveTab('crypto')}
             className={`py-1.5 px-1 rounded-lg ${
               activeTab === 'crypto' ? 'bg-amber-500 text-zinc-950 font-bold' : 'text-amber-400'
             }`}
           >
             Đầu Tư
-          </button>
+          </button>}
           <button
             onClick={() => setActiveTab('analytics')}
             className={`py-1.5 px-1 rounded-lg ${
@@ -261,6 +267,29 @@ export const Navbar: React.FC<NavbarProps> = ({
             </div>
 
             <div className="p-5 space-y-5 overflow-y-auto overscroll-contain">
+              <div data-no-translate="true" className="space-y-5">
+                <SettingChoice
+                  label={preferences.language === 'en' ? 'Layout' : 'Chế độ hiển thị'}
+                  options={preferences.language === 'en' ? [['simple', 'Simple'], ['full', 'Full']] : [['simple', 'Đơn giản'], ['full', 'Đầy đủ']]}
+                  value={isSimple ? 'simple' : 'full'}
+                  onChange={(experience) => onPreferencesChange({ ...preferences, experience: experience as 'simple' | 'full' })}
+                />
+                <p className="-mt-3 text-xs leading-relaxed text-zinc-400">{preferences.language === 'en'
+                  ? 'Simple hides investments, lending and the character. Nothing is deleted.'
+                  : 'Đơn giản ẩn đầu tư, cho vay và nhân vật. Không dữ liệu nào bị xóa.'}</p>
+                <SettingChoice
+                  label={preferences.language === 'en' ? 'Expense form' : 'Form ghi chi'}
+                  options={preferences.language === 'en' ? [['quick', 'Quick'], ['full', 'All fields']] : [['quick', 'Ghi nhanh'], ['full', 'Đủ mọi ô']]}
+                  value={preferences.entryForm === 'full' ? 'full' : 'quick'}
+                  onChange={(entryForm) => onPreferencesChange({ ...preferences, entryForm: entryForm as 'quick' | 'full' })}
+                />
+                {onOpenBankNotices && <button type="button" onClick={() => { setIsSettingsOpen(false); onOpenBankNotices(); }}
+                  className="min-h-11 w-full cursor-pointer rounded-xl border border-zinc-800 bg-[#121214] px-4 text-left text-sm font-bold text-zinc-200 hover:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/60">
+                  {preferences.language === 'en' ? 'Record from bank alerts' : 'Tự ghi từ thông báo ngân hàng'}</button>}
+                {onOpenStorage && <button type="button" onClick={() => { setIsSettingsOpen(false); onOpenStorage(); }}
+                  className="min-h-11 w-full cursor-pointer rounded-xl border border-zinc-800 bg-[#121214] px-4 text-left text-sm font-bold text-zinc-200 hover:border-zinc-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/60">
+                  {preferences.language === 'en' ? 'Where data is kept' : 'Nơi lưu dữ liệu'}</button>}
+              </div>
               <SettingChoice
                 label="Ngôn ngữ / Language"
                 options={[['vi', 'Tiếng Việt'], ['en', 'English']]}

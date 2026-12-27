@@ -5,7 +5,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { characterFixture } from './fixture';
 import { getPreviousFinancialCycleStart, toLocalDateKey } from '../../src/utils/monthlyCycle';
 
-test('category counts open paginated read-only details for the selected type/cycle and restore focus when closed', async ({ page }, info) => {
+test('chart categories open the transaction history filtered by category, type and cycle', async ({ page }, info) => {
   const vi = info.project.name === 'phone-light';
   const fixture = await characterFixture(page, { light: vi, language: vi ? 'vi' : 'en' });
   const data = fixture.finance();
@@ -15,6 +15,7 @@ test('category counts open paginated read-only details for the selected type/cyc
     openingBalance: 1000000, balanceReconciled: true, lastSynced: '', status: 'connected', isManuallyAdded: true }];
   data.transactions = Array.from({ length: 12 }, (_, i) => ({ id: `expense-${String(i).padStart(2, '0')}`, type: 'expense', date, jarId, amount: 30000,
     category: 'Tiền điện riêng', categoryId: 'custom-saved', description: `Synthetic expense ${i}`, bankAccountId: 'actual-source', paymentMethodCode: 'VCB', counterpartyName: 'Test counterparty' }));
+  data.transactions.push({ id: 'other-expense', type: 'expense', date, jarId, amount: 1000, category: 'Other test', description: 'Synthetic other category', paymentMethodCode: 'CASH' });
   data.transactions.push({ id: 'current-income', type: 'income', date, jarId, amount: 50000, category: 'Tiền điện riêng', categoryId: 'custom-income', description: 'Synthetic income', paymentMethodCode: 'CASH' });
   const previous = toLocalDateKey(getPreviousFinancialCycleStart(new Date(), 25));
   const end = new Date(`${data.activeCycleStart}T12:00:00`); end.setDate(end.getDate() - 1);
@@ -34,34 +35,64 @@ test('category counts open paginated read-only details for the selected type/cyc
   expect(countBounds!.height).toBeGreaterThanOrEqual(24);
   expect(countBounds!.height).toBeLessThanOrEqual(26);
   await expense.screenshot({ path: info.outputPath('compact-category-counts.png') });
-  await trigger.click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('heading', { name: 'Tiền điện riêng', exact: true })).toBeVisible();
-  await expect(dialog.getByRole('listitem')).toHaveCount(10);
-  await expect(dialog.getByText('Synthetic expense 0', { exact: true })).toBeVisible();
-  await expect(dialog.getByText('Vietcombank · 123456789', { exact: true })).toHaveCount(10);
-  await expect(dialog.getByText('Synthetic income', { exact: true })).toHaveCount(0);
-  await expect(dialog.getByText('Synthetic previous cycle', { exact: true })).toHaveCount(0);
-  await dialog.getByRole('button', { name: vi ? 'Giao dịch tiếp theo' : 'Next transactions', exact: true }).click();
-  await expect(dialog.getByRole('listitem')).toHaveCount(2);
-  await expect(dialog.getByText('Synthetic expense 10', { exact: true })).toBeVisible();
-  await dialog.screenshot({ path: info.outputPath('category-transactions.png') });
-  expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect(dialog).toHaveCount(0);
-  await expect(trigger).toBeFocused();
+  // Startup normalises legacy payment labels once; compare against that saved copy.
+  await expect.poll(() => fixture.finance().transactions.every(tx => tx.bankName)).toBe(true);
+  const transactionsBefore = structuredClone(fixture.finance().transactions);
+  const focus = page.getByRole('group', { name: vi ? 'Lọc theo danh mục' : 'Category filter', exact: true });
+  const edits = page.getByRole('button', { name: /^(Xóa giao dịch|Delete transaction)$/ });
+  const cycleFilter = page.locator('#transaction-cycle-filter');
+  const analytics = () => focus.getByRole('button', { name: vi ? 'Về thống kê' : 'Back to analytics', exact: true }).click();
+
+  // The category name itself is clickable, not only the small count.
+  await expense.getByText('Tiền điện riêng', { exact: true }).click({ position: { x: 5, y: 5 }, force: true });
+  await expect(focus).toContainText('Tiền điện riêng');
+  await expect(focus).toBeInViewport();
+  await expect(page).toHaveURL(/#\/transactions$/);
+  await expect(cycleFilter).toHaveValue('CURRENT_CYCLE');
+  await expect(edits).toHaveCount(12);
+  await expect(page.getByText('Synthetic expense 11', { exact: true })).toBeVisible();
+  await expect(page.getByText('Synthetic income', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Synthetic previous cycle', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Synthetic other category', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // The name keeps a readable line instead of being squeezed by the buttons.
+  expect((await focus.getByText('Tiền điện riêng', { exact: true }).boundingBox())!.height).toBeLessThan(30);
+  await page.screenshot({ path: info.outputPath('category-transactions.png') });
+
+  // Clearing keeps the cycle and type, and shows the other categories again.
+  await focus.getByRole('button', { name: vi ? 'Bỏ lọc danh mục' : 'Clear category', exact: true }).click();
+  await expect(focus).toHaveCount(0);
+  await expect(edits).toHaveCount(13);
+  await page.goBack();
+  await expect(trigger).toBeVisible();
+
   await income.getByRole('button', { name: `${vi ? 'Xem giao dịch' : 'View transactions'} · Tiền điện riêng`, exact: true }).click();
-  await expect(dialog.getByText('Synthetic income', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('listitem')).toHaveCount(1);
-  // Clicking the native dialog backdrop closes it, without a financial write.
-  await page.mouse.click(2, 2);
-  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Synthetic income', { exact: true })).toBeVisible();
+  await expect(edits).toHaveCount(1);
+  await analytics();
+
   await page.locator('#analytics-cycle').selectOption(previous);
   await trigger.click();
-  await expect(dialog.getByText('Synthetic previous cycle', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('listitem')).toHaveCount(1);
-  await dialog.getByRole('button', { name: vi ? 'Đóng chi tiết danh mục' : 'Close category details', exact: true }).click();
+  await expect(cycleFilter).toHaveValue(`CYCLE:${previous}`);
+  await expect(page.getByText('Synthetic previous cycle', { exact: true })).toBeVisible();
+  await expect(edits).toHaveCount(1);
+  // Returning keeps the cycle that was being analysed.
+  await analytics();
+  await expect(page.locator('#analytics-cycle')).toHaveValue(previous);
   await page.locator('#analytics-cycle').selectOption('CURRENT');
+
+  // The largest slice starts at three o'clock and covers almost the whole ring.
+  await expense.getByRole('img').scrollIntoViewIfNeeded();
+  const ring = (await expense.getByRole('img').boundingBox())!;
+  await page.mouse.click(ring.x + ring.width / 2 - 75, ring.y + ring.height / 2);
+  await expect(focus).toContainText('Tiền điện riêng');
+  await expect(edits).toHaveCount(12);
+  // Opening the tab directly always starts unfiltered.
+  await page.getByRole('button', { name: vi ? 'Thống Kê' : 'Analytics', exact: true }).click();
+  await page.getByRole('button', { name: vi ? 'Giao dịch' : 'Transactions', exact: true }).first().click();
+  await expect(edits).toHaveCount(14);
+  await expect(focus).toHaveCount(0);
+  expect(fixture.finance().transactions).toEqual(transactionsBefore);
   expect(errors).toEqual([]);
 });
 

@@ -50,6 +50,10 @@ export interface JarPlanSnapshot {
 
 export interface Transaction {
   id: string;
+  loanId?: string;
+  loanEventId?: string;
+  loanComponent?: 'disbursement' | 'principal' | 'interest';
+  cryptoAssetId?: string; // Linked purchase; edit/delete through the crypto purchase history.
   type: 'income' | 'expense' | 'transfer';
   amount: number;
   jarId: string;
@@ -156,6 +160,10 @@ export interface CryptoAsset {
   buyDate?: string;
   notes?: string;
   linkedJarCode?: string; // e.g. 'FFA'
+  linkedJarId?: string;
+  purchaseCostVND?: number; // Actual historical cash paid, not revalued when FX changes.
+  purchaseTransactionId?: string;
+  fundingBankAccountId?: string;
   exchange?: 'Binance' | 'OKX' | 'Bybit';
   marketPair?: string;
 }
@@ -171,6 +179,8 @@ export interface SafetyInvestment {
   maturityDate: string;
   notes?: string;
   withdrawals?: SafetyInvestmentWithdrawal[];
+  deposits?: SafetyInvestmentWithdrawal[];
+  includedInSafetyFund?: boolean;
 }
 
 export interface SafetyInvestmentWithdrawal {

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { COSMETICS, ITEM_SLOTS } from '../../shared/character';
 import { OUTFIT_SETS } from '../../src/utils/outfitSets';
-import { characterFixture } from './fixture';
+import { characterFixture, openJars } from './fixture';
 
 test('complete owned sets preview, save and appear publicly; mismatching or removing one item stops only the full-set effect', async ({ page }, info) => {
   const sets = ['mint', 'celestial', 'phoenix'].map((id) => OUTFIT_SETS.find((set) => set.id === id)!);
@@ -52,6 +52,7 @@ test('complete owned sets preview, save and appear publicly; mismatching or remo
   await expect(stage.locator('.full-set-effect')).toHaveCount(0);
   await page.getByRole('button', { name: 'Reset preview', exact: true }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await openJars(page);
   await expect(page.locator('.character-companion-portrait .full-set-effect')).toHaveAttribute('data-outfit-set', 'phoenix');
   await page.getByRole('button', { name: 'Analytics', exact: true }).click();
   await expect(page.locator('.character-ranking-portrait .full-set-effect')).toHaveCount(3);

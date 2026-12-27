@@ -8,6 +8,7 @@ import {
   editBankAccountDetails,
   getLinkedJarBudgetRemaining,
   getJarsLinkedToBankAccount,
+  getJarTransactionAccountId,
   getStatementJarOptions,
   getStatementManualJarOptions,
   linkJarToBankAccount,
@@ -72,6 +73,28 @@ const createJar = (
   description: '',
   targetBudget,
   currentSpent,
+});
+
+test('jar account defaults match both normalized bank and number, never bank name alone', () => {
+  const tcb = createAccount('tcb', 'TCB', '123456789', 'NEC');
+  const vcb = createAccount('vcb', 'VCB', '123456789', 'SAFE');
+  assert.equal(getJarTransactionAccountId([{ bankCode: 'Techcombank', accountNumber: '123 456 789' }], [vcb, tcb]), 'tcb');
+  assert.equal(getJarTransactionAccountId([{ bankCode: 'VCB', accountNumber: '123456789' }], [tcb, vcb]), 'vcb');
+  assert.equal(getJarTransactionAccountId([{ bankCode: 'TCB', accountNumber: '999999999' }], [tcb]), '');
+  assert.equal(getJarTransactionAccountId([{ bankCode: 'TCB', accountNumber: '' }], [tcb]), '');
+  assert.equal(getJarTransactionAccountId([], [tcb]), '');
+});
+
+test('income defaults require one common account; Cash only when all jars are unconfigured cash', () => {
+  const tcb = createAccount('tcb', 'TCB', '123456789', 'NEC');
+  const vcb = createAccount('vcb', 'VCB', '987654321', 'SAFE');
+  const a = { bankCode: 'TCB', accountNumber: '123456789' };
+  const b = { bankCode: 'VCB', accountNumber: '987654321' };
+  const cash = { bankCode: '', accountNumber: '' };
+  assert.equal(getJarTransactionAccountId([a, a], [tcb, vcb]), 'tcb');
+  assert.equal(getJarTransactionAccountId([a, b], [tcb, vcb]), '');
+  assert.equal(getJarTransactionAccountId([a, cash], [tcb]), '');
+  assert.equal(getJarTransactionAccountId([cash, { bankCode: 'CASH', accountNumber: '' }], [tcb]), 'CASH');
 });
 
 test('linked jar limits are not used as the bank account balance', () => {

@@ -14,6 +14,7 @@ type Snapshot = NonNullable<MonthlyCycleSummary['jarBreakdown']>[number];
 export type HistoricalCycleChange = {
   jarIds: Set<string>;
   expenseByJarDelta?: Record<string, number>;
+  loanByJarDelta?: Record<string, number>;
   transactionCountDelta?: number;
 };
 const total = (lots: JarCarryover[]) => lots.reduce((sum, lot) => sum + lot.amount, 0);
@@ -177,7 +178,7 @@ export function replayHistoricalBalances(
             ? snapshot.openingCarryovers
             : openingLots(summary, snapshot.openingCarryover);
       if (!opening) throw new Error(`Hũ ${snapshot.jarName} thiếu số dư chuyển tiếp tại chu kỳ ${key}.`);
-      const spent = snapshot.spent + (change?.expenseByJarDelta?.[snapshot.jarId] || 0);
+      const spent = snapshot.spent + (change?.expenseByJarDelta?.[snapshot.jarId] || 0) + (change?.loanByJarDelta?.[snapshot.jarId] || 0);
       if (!money(spent)) throw new Error(`Số chi của hũ ${snapshot.jarName} trong chu kỳ ${key} không hợp lệ.`);
       return recalculateSnapshot(summary, snapshot, opening, spent);
     });
@@ -188,7 +189,9 @@ export function replayHistoricalBalances(
       throw new Error(`Tổng giao dịch của chu kỳ ${key} không hợp lệ.`);
     }
     const spendingByJar = new Map(summary.spendingByJar.map((item) => [item.jarId, item.amount]));
-    for (const [jarId, delta] of Object.entries(change?.expenseByJarDelta || {})) {
+    const budgetDeltas = new Map(Object.entries(change?.expenseByJarDelta || {}));
+    for (const [id, delta] of Object.entries(change?.loanByJarDelta || {})) budgetDeltas.set(id, (budgetDeltas.get(id) || 0) + delta);
+    for (const [jarId, delta] of budgetDeltas) {
       const nextAmount = (spendingByJar.get(jarId) || 0) + delta;
       if (!money(nextAmount)) throw new Error(`Chi tiêu của hũ trong chu kỳ ${key} không hợp lệ.`);
       spendingByJar.set(jarId, nextAmount);

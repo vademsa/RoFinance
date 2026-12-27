@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { COSMETICS } from '../../shared/character';
-import { characterFixture } from './fixture';
+import { characterFixture, openJars } from './fixture';
 
 for (const language of ['en', 'vi'] as const) test(`gender selection saves and resets, styles filter owned/catalogue cards without losing items or changing finances (${language})`, async ({ page }, info) => {
   const vi = language === 'vi';
@@ -49,6 +49,7 @@ for (const language of ['en', 'vi'] as const) test(`gender selection saves and r
   await page.screenshot({ path: info.outputPath(`clothing-filter-${language}.png`) });
   await dialog.getByRole('button', { name: vi ? 'Đóng phần thưởng' : 'Close rewards', exact: true }).click();
   await page.getByRole('button', { name: vi ? 'Quay lại' : 'Back', exact: true }).click();
+  await openJars(page);
   await expect(page.locator('.character-companion-portrait .pixel-character')).toHaveAttribute('data-gender', 'female');
   await expect(page.locator('.character-companion-portrait [data-gender-detail="female-face"]')).toHaveCount(1);
   await page.getByRole('button', { name: vi ? 'Hồ sơ nhân vật' : 'Character profile', exact: true }).click();

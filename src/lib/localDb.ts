@@ -3,6 +3,7 @@
 
 import { Jar, Transaction, BankAccount, CryptoAsset, DebtItem, JarPlanSnapshot, MonthlyCycleSummary, SafetyInvestment, TransactionCategory } from '../types';
 import { DEFAULT_APP_PREFERENCES, type AppPreferences } from './preferences';
+import type { Loan } from '../../shared/lending';
 
 export interface LocalAppData {
   monthlyIncome: number;
@@ -16,6 +17,7 @@ export interface LocalAppData {
   cryptoAssets: CryptoAsset[];
   safetyInvestments: SafetyInvestment[];
   debtItems: DebtItem[];
+  loans?: Loan[];
   isAmountsHidden: boolean;
   preferences: AppPreferences;
   activeCycleStart: string;
@@ -98,6 +100,7 @@ export async function saveLocalDatabase(data: Partial<LocalAppData>): Promise<vo
       cryptoAssets: data.cryptoAssets ?? existing.cryptoAssets ?? [],
       safetyInvestments: data.safetyInvestments ?? existing.safetyInvestments ?? [],
       debtItems: data.debtItems ?? existing.debtItems ?? [],
+      loans: data.loans ?? existing.loans ?? [],
       isAmountsHidden: data.isAmountsHidden ?? existing.isAmountsHidden ?? false,
       preferences: data.preferences ?? existing.preferences ?? DEFAULT_APP_PREFERENCES,
       activeCycleStart: data.activeCycleStart ?? existing.activeCycleStart ?? '',
@@ -124,6 +127,7 @@ function loadFromLocalStorage(): Partial<LocalAppData> {
     const cryptoAssets = localStorage.getItem('vf_crypto_assets');
     const safetyInvestments = localStorage.getItem('vf_safety_investments');
     const debtItems = localStorage.getItem('vf_debt_items');
+    const loans = localStorage.getItem('vf_loans');
     const isAmountsHidden = localStorage.getItem('vf_hide_amounts');
     const activeCycleStart = localStorage.getItem('vf_active_cycle_start');
     const monthlySummaries = localStorage.getItem('vf_monthly_summaries');
@@ -140,6 +144,7 @@ function loadFromLocalStorage(): Partial<LocalAppData> {
       cryptoAssets: cryptoAssets ? JSON.parse(cryptoAssets) : undefined,
       safetyInvestments: safetyInvestments ? JSON.parse(safetyInvestments) : undefined,
       debtItems: debtItems ? JSON.parse(debtItems) : undefined,
+      loans: loans ? JSON.parse(loans) : undefined,
       isAmountsHidden: isAmountsHidden ? JSON.parse(isAmountsHidden) : undefined,
       activeCycleStart: activeCycleStart || undefined,
       monthlySummaries: monthlySummaries ? JSON.parse(monthlySummaries) : undefined,
@@ -162,6 +167,7 @@ function saveToLocalStorage(data: Partial<LocalAppData>): void {
     if (data.cryptoAssets !== undefined) localStorage.setItem('vf_crypto_assets', JSON.stringify(data.cryptoAssets));
     if (data.safetyInvestments !== undefined) localStorage.setItem('vf_safety_investments', JSON.stringify(data.safetyInvestments));
     if (data.debtItems !== undefined) localStorage.setItem('vf_debt_items', JSON.stringify(data.debtItems));
+    if (data.loans !== undefined) localStorage.setItem('vf_loans', JSON.stringify(data.loans));
     if (data.isAmountsHidden !== undefined) localStorage.setItem('vf_hide_amounts', JSON.stringify(data.isAmountsHidden));
     if (data.activeCycleStart !== undefined) localStorage.setItem('vf_active_cycle_start', data.activeCycleStart);
     if (data.monthlySummaries !== undefined) localStorage.setItem('vf_monthly_summaries', JSON.stringify(data.monthlySummaries));

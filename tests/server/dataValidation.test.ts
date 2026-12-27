@@ -208,6 +208,24 @@ test('accepts and canonicalizes Cake and UOB in jars and bank accounts', () => {
   assert.equal((result.value?.bankAccounts as any[])[0].bankName, 'UOB Việt Nam');
 });
 
+test('Viettel Money accounts and jars support real receipts/expenses with canonical bank identity', () => {
+  const walletJar = { ...jar, bankCode: 'viettelmoney', bankName: 'Untrusted display label', accountNumber: '0990000001' };
+  const wallet = { ...account, bankCode: 'VIETTELMONEY', bankName: 'Untrusted display label', accountNumber: '0990000001', openingBalance: 1000000 };
+  const receipt = { ...bankReceipt, amount: 200000, paymentMethodCode: 'VIETTELMONEY' };
+  const expense = { ...receipt, id: 'wallet-expense', type: 'expense', amount: 50000 };
+  const result = validateAndNormalizeUserData({ ...baseData, jars: [walletJar], bankAccounts: [wallet], transactions: [receipt, expense] });
+  assert.equal(result.error, undefined);
+  assert.equal((result.value!.jars as any[])[0].bankCode, 'VIETTELMONEY');
+  assert.equal((result.value!.jars as any[])[0].bankName, 'Viettel Money');
+  assert.equal((result.value!.bankAccounts as any[])[0].bankName, 'Viettel Money');
+  assert.equal((result.value!.bankAccounts as any[])[0].balance, 1150000);
+  assert.ok((result.value!.transactions as any[]).every(t => t.paymentMethodCode === 'VIETTELMONEY' && t.bankName === 'Viettel Money'));
+  for (const bankCode of ['VIETTELPAY', 'VIETTELMONEY-OTHER', '__proto__', { code: 'VIETTELMONEY' }]) {
+    assert.ok(validateAndNormalizeUserData({ ...baseData, bankAccounts: [{ ...wallet, bankCode }], transactions: [] }).error);
+  }
+  assert.ok(validateAndNormalizeUserData({ ...baseData, bankAccounts: [wallet], transactions: [{ ...receipt, bankAccountId: 'foreign-wallet' }] }).error);
+});
+
 test('derives transfer bank fields from the selected jars', () => {
   const destination = {
     ...jar,
@@ -322,7 +340,27 @@ test('validates safety-fund withdrawal history and prevents over-withdrawal', ()
       withdrawals: [{ ...investment.withdrawals[0], amount: 10_000_001 }],
     }],
   });
-  assert.match(overdrawn.error || '', /lịch sử rút/);
+  assert.match(overdrawn.error || '', /lịch sử nạp\/rút/);
+});
+
+test('safety top-ups and selection are validated on the backend including chronological solvency', () => {
+  const deposit = { id: 'd-1', amount: 2000000, date: '2026-06-01', notes: '', createdAt: '2026-06-01T00:00:00Z' };
+  const item = { id: 'safe-product', providerType: 'tikop', providerName: 'Tikop', productName: 'Synthetic flexible',
+    principalAmount: 1000000, annualInterestRate: 6, startDate: '2026-01-01', maturityDate: '2027-01-01',
+    deposits: [deposit], withdrawals: [{ ...deposit, id: 'w-1', amount: 2500000, date: '2026-06-02' }], includedInSafetyFund: true };
+  const validate = (patch: Record<string, unknown>) => validateAndNormalizeUserData({ ...baseData, safetyInvestments: [{ ...item, ...patch }] });
+  assert.equal(validate({}).error, undefined);
+  assert.equal(validate({}).value?.safetyInvestments instanceof Array, true);
+  for (const includedInSafetyFund of ['true', 1, {}, null]) assert.ok(validate({ includedInSafetyFund }).error);
+  for (const amount of [0, -1, NaN, Infinity, '2000000', 1e16]) assert.ok(validate({ deposits: [{ ...deposit, amount }] }).error);
+  for (const date of ['2026-02-30', '2025-12-31', '2099-01-01', 'garbage']) assert.ok(validate({ deposits: [{ ...deposit, date }] }).error);
+  assert.ok(validate({ deposits: [deposit, deposit] }).error);
+  assert.ok(validate({ withdrawals: [{ ...item.withdrawals[0], id: deposit.id }] }).error);
+  assert.ok(validate({ withdrawals: [{ ...item.withdrawals[0], date: '2026-05-31' }] }).error);
+  assert.ok(validate({ withdrawals: [{ ...item.withdrawals[0], amount: 3000001 }] }).error);
+  assert.ok(validate({ deposits: {} }).error);
+  assert.ok(validate({ deposits: Array.from({ length: 1001 }, (_, index) => ({ ...deposit, id: `d-${index}` })) }).error);
+  assert.equal(validate({ deposits: undefined, withdrawals: undefined, includedInSafetyFund: undefined }).error, undefined);
 });
 
 test('validates carryover provenance and its budget invariant', () => {

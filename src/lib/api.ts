@@ -17,7 +17,7 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
     },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || 'Yêu cầu không thành công');
+  if (!response.ok) throw Object.assign(new Error(data.error || 'Yêu cầu không thành công'), { code: data.code, status: response.status });
   return data as T;
 }
 
@@ -53,7 +53,7 @@ export const authApi = {
 export const dataApi = {
   revision: (ownerId: string) => dataRevisions.get(ownerId),
   load: async (ownerId: string) => {
-    const result = await request<{ data: Partial<LocalAppData> | null; revision: string }>('/api/data');
+    const result = await request<{ data: Partial<LocalAppData> | null; revision: string; storage?: 'app' | 'sheet' }>('/api/data');
     if (typeof result.revision !== 'string' || !/^\d+$/.test(result.revision)) {
       throw new Error('Backend chưa hỗ trợ phiên bản dữ liệu mới. Vui lòng cập nhật server.');
     }

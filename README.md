@@ -95,6 +95,12 @@ Financial data, AI, and bank synchronization APIs require authentication. Health
 
 New email/password registrations on web and mobile require at least 8 characters, an uppercase letter, a lowercase letter and a digit. Unicode letters (including Vietnamese) are supported. Passwords exceeding 72 UTF-8 bytes or containing control characters are rejected before hashing. This registration policy does not block existing password sign-ins or OAuth accounts.
 
+## Lending and repayments
+
+Open **Transactions → Lending** to record new lending, link an existing expense without debiting twice, or enter an opening receivable for an older loan. Due dates are optional; undated loans are never marked overdue. Record partial repayments, principal and interest separately, and edit entries from the loan history.
+
+Principal movements affect the selected account but are not ordinary income or expenses. Only interest actually received counts as income. Jar funding is optional and consumes its budget without changing salary allocation percentages; principal recovery does not automatically replenish that budget. Loans carry across salary cycles. The calendar, analytics and Excel report distinguish lending from consumption. Reminders remain inside the app and do not contact borrowers. This is manual bookkeeping, not a bank-transfer service or automatic interest calculator.
+
 ## Admin dashboard
 
 Sign in to the web app first, then open `/admin`. Access is restricted to one existing account identity pinned in the server-only policy [`server/adminAccess.ts`](server/adminAccess.ts), with a fresh stored-email check on every page/API request. Email or role claims, request inputs, environment variables and IP addresses cannot grant this permission; deleting/recreating the account does not transfer it. Missing identity or authentication/database failures deny access. Signed web sessions and valid, active mobile JWTs use the same server guard.

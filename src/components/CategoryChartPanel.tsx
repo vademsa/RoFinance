@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigationState } from '../hooks/useNavigationState';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { apiFetch } from '@platform';
@@ -12,18 +13,17 @@ import { CategoryBreakdown } from './CategoryBreakdown';
 const button = 'min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-200 transition-colors hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-40';
 const input = 'min-h-11 min-w-0 rounded-xl border border-zinc-700 bg-[#121214] px-3 py-2 text-base text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500';
 
-export function CategoryChartPanel({ categories, chartLabel, emptyLabel, isAmountsHidden, type, onViewTransactions }: {
+export function CategoryChartPanel({ categories, chartLabel, emptyLabel, isAmountsHidden, type, view, onChangeView: setView, onViewTransactions }: {
   categories: CategoryTotal[]; chartLabel: string; emptyLabel: string; isAmountsHidden: boolean;
-  type: 'income' | 'expense'; onViewTransactions: (category: CategoryTotal, sourceNames: string[]) => void;
+  type: 'income' | 'expense'; view: CategoryChartView; onChangeView: (view: CategoryChartView) => void; onViewTransactions: (category: CategoryTotal, sourceNames: string[]) => void;
 }) {
-  const [view, setView] = useState<CategoryChartView>(defaultCategoryChartView);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useNavigationState('overlay.chartCategories.' + type, false);
   const language = getRuntimePreferences().language;
   const t = (vi: string, en: string) => language === 'en' ? en : vi;
   const rows = buildCategoryChartView(categories, view);
   const selectedCount = rows.reduce((sum, row) => sum + row.sourceNames.length, 0);
   const modified = view.selectedNames !== null || view.groups.length > 0;
-  useEffect(() => { if (isAmountsHidden) setEditing(false); }, [isAmountsHidden]);
+  useEffect(() => { if (isAmountsHidden && editing) setEditing(false); }, [isAmountsHidden, editing]);
   const catalogueKey = JSON.stringify(categories.map(row => row.name).sort());
   return <div data-no-translate="true">
     {!isAmountsHidden && categories.length > 0 && <div className="mb-4 space-y-2">
@@ -127,7 +127,7 @@ function CategoryChartEditor({ categories, initialView, type, onApply, onClose }
     <div className="flex max-h-[88dvh] flex-col">
       <header className="flex items-start justify-between gap-3 border-b border-zinc-800 p-4 sm:p-5">
         <div className="min-w-0"><h2 id="category-chart-editor-title" className="text-base font-bold text-white">{t('Tùy chỉnh biểu đồ', 'Customize chart')} · {type === 'expense' ? t('Chi', 'Expenses') : t('Thu', 'Income')}</h2>
-          <p className="mt-2 text-xs leading-relaxed text-zinc-400">{t('Chỉ thay đổi cách vẽ trong lần xem này. Không sửa dữ liệu, tổng thu/chi hay Excel. Đổi chu kỳ hoặc rời trang sẽ trở về biểu đồ gốc.', 'Display only for this visit. Data, overall totals and Excel are unchanged. Switching cycles or leaving this page resets the chart.')}</p></div>
+          <p className="mt-2 text-xs leading-relaxed text-zinc-400">{t('Chỉ thay đổi cách vẽ trong lần xem này. Không sửa dữ liệu, tổng thu/chi hay Excel. Đổi chu kỳ hoặc tải lại trang sẽ trở về biểu đồ gốc.', 'Display only for this visit. Data, overall totals and Excel are unchanged. Switching cycles or reloading the page resets the chart.')}</p></div>
         <button autoFocus type="button" className={button + ' shrink-0'} aria-label={t('Đóng tùy chỉnh biểu đồ', 'Close chart settings')} onClick={onClose}><X className="h-4 w-4" aria-hidden="true" /></button>
       </header>
       <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain p-4 sm:p-5">

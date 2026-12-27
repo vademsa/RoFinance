@@ -2,6 +2,7 @@ import type { Jar, JarCarryover, MonthlyCycleSummary, Transaction, TransactionCa
 import { isBankOnlyIncome, isBankOnlyExpense } from '../../shared/transactions';
 import {
   getClosingCarryovers,
+  getExpenseByJar,
   getCycleTransactions,
   getFinancialCycleStart,
   getNextFinancialCycleStart,
@@ -115,6 +116,7 @@ export function buildAnalyticsCycles({
   });
   const currentJars: AnalyticsJarRow[] = jars.map((jar) => {
     const spent = currentSpending.get(jar.id) || 0;
+    const lent = currentTransactions.filter(tx => tx.loanComponent === 'disbursement' && tx.jarId === jar.id).reduce((sum, tx) => sum + tx.amount, 0);
     const budget = amount(jar.targetBudget);
     const opening = sum((jar.carryovers || []).map((item) => amount(item.amount)))
       + sum((jar.transferredIn || []).map((item) => amount(item.amount)));
@@ -126,10 +128,10 @@ export function buildAnalyticsCycles({
       budget,
       allocation: amount(jar.cycleAllocation ?? budget - opening),
       opening,
-      spent,
-      remaining: Math.max(0, budget - spent),
+      spent: spent + lent,
+      remaining: Math.max(0, budget - spent - lent),
       archived: false,
-      closingCarryovers: getClosingCarryovers(jar, currentStart, currentEnd, spent),
+      closingCarryovers: getClosingCarryovers(jar, currentStart, currentEnd, spent + lent),
     };
   });
   const currentIncome = amount(monthlyIncome) + sum(currentTransactions.filter(isBankOnlyIncome).map((item) => amount(item.amount)));
@@ -166,12 +168,19 @@ export function buildAnalyticsCycles({
     const recordedBankExpenses = recordedExpenses.filter((t) => isBankOnlyExpense(t));
     const recordedExpense = sum(recordedJarExpenses.map((transaction) => amount(transaction.amount)))
       + sum(recordedBankExpenses.map((transaction) => amount(transaction.amount)));
+    // Backdated rows can satisfy the count while another jar's saved spending
+    // has no transactions at all; rebuilding would then show that jar as 0.
+    const recordedByJar = getExpenseByJar(cycleTransactions);
+    const savedJarSpending = summary.jarBreakdown?.length
+      ? summary.jarBreakdown
+      : (summary.spendingByJar || []).map((entry) => ({ jarId: entry.jarId, spent: entry.amount }));
     // Older imports can have only a saved summary. Recalculate only when its
     // detailed transactions are present; otherwise keep the historical total.
     const hasCompleteExpenseDetails = (summary.transactionCount > 0
       ? cycleTransactions.length >= summary.transactionCount
       : amount(summary.expense) === 0)
-      && (recordedExpenses.length > 0 || amount(summary.expense) === 0);
+      && (recordedExpenses.length > 0 || amount(summary.expense) === 0)
+      && savedJarSpending.every(({ jarId, spent }) => amount(spent) === 0 || recordedByJar[jarId] !== undefined);
     const calculatedSummary = hasCompleteExpenseDetails && summary.jarBreakdown?.length
       ? rebuildMonthlyCycleSummaries([summary], cycleTransactions, jarRegistry, summary.income)[0]
       : summary;

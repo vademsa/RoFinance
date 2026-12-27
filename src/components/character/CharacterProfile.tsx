@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useNavigationState } from '../../hooks/useNavigationState';
 import { Toast } from '../Toast';
 import { ArrowLeft, Check, Gift, RefreshCw, ShieldCheck, Shirt } from 'lucide-react';
 import { CHARACTERS, CHARACTER_GENDERS, COSMETICS, DEFAULT_EQUIPMENT, DRAW_COST,
@@ -25,8 +26,8 @@ export function CharacterProfile({ controller, finance, language, onBack, onAcco
   const t = (vi: string, en: string) => language === 'en' ? en : vi;
   const [tab, setTab] = useState<'wardrobe' | 'rewards' | 'privacy'>('wardrobe');
   const [slot, setSlot] = useState<ItemSlot | ''>('');
-  const [catalogueOpen, setCatalogueOpen] = useState(false);
-  const [materialOpen, setMaterialOpen] = useState<{ kind: MaterialKind; itemId: string } | null>(null);
+  const [catalogueOpen, setCatalogueOpen] = useNavigationState('overlay.rewardCatalogue', false);
+  const [materialOpen, setMaterialOpen] = useNavigationState<{ kind: MaterialKind; itemId: string } | null>('overlay.workshop', null);
   const [selectedCycle, setSelectedCycle] = useState('');
   const [draftEquipment, setDraftEquipment] = useState<Equipment>({ ...DEFAULT_EQUIPMENT });
   const [draftCharacter, setDraftCharacter] = useState<CharacterId>('sun');
@@ -167,7 +168,7 @@ export function CharacterProfile({ controller, finance, language, onBack, onAcco
           void controller.update({ nickname, optIn }).then((result) => { if (result) setMessage(t('Đã lưu tùy chọn riêng tư.', 'Privacy preferences saved.')); });
         }}>
           <h2 className="flex items-center gap-2"><ShieldCheck size={18}/>{t('Bạn chọn những gì được công khai', 'You choose what is public')}</h2>
-          <label className="character-form-label">{t('Biệt danh công khai', 'Public alias')}
+          <label className="character-form-label"><span>{t('Biệt danh công khai', 'Public alias')}</span>
             <input className="character-input" value={nickname} onChange={(event) => setNickname(event.target.value)} maxLength={24} minLength={2} required autoComplete="off"/>
           </label>
           <p className="character-muted text-xs">{t('Biệt danh riêng cho nhân vật; không tự dùng tên tài khoản hoặc email của bạn.', 'A separate character alias; your account name or email is never copied automatically.')}</p>

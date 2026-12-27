@@ -2,6 +2,8 @@ import pg from 'pg';
 import dotenv from 'dotenv';
 import { CHARACTER_SCHEMA_SQL } from './characterSchema';
 import { ADMIN_SCHEMA_SQL } from './adminSchema';
+import { BANK_NOTICE_SCHEMA_SQL } from './bankNoticeStore';
+import { FINANCE_SHEET_SCHEMA_SQL } from './financeStorage';
 
 dotenv.config({ path: ['.env.local', '.env'] });
 const { Pool } = pg;
@@ -82,6 +84,8 @@ export async function migrateDatabase() {
   `);
   await pool.query(CHARACTER_SCHEMA_SQL);
   await pool.query(ADMIN_SCHEMA_SQL);
+  await pool.query(BANK_NOTICE_SCHEMA_SQL);
+  await pool.query(FINANCE_SHEET_SCHEMA_SQL);
 }
 
 export async function getConfigValue<T>(key: string): Promise<T | undefined> {

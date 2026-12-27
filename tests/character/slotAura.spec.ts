@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { characterFixture } from './fixture';
+import { characterFixture, openJars } from './fixture';
 
 test('hat aura stays above the body, shirt behind the back and shoe glow around shoes at every portrait size', async ({ page }, info) => {
   const fixture = await characterFixture(page, { light: info.project.name === 'phone-light', ownedItemIds: ['hat-comet', 'shirt-phoenix', 'shoes-gold'] });
@@ -28,6 +28,7 @@ test('hat aura stays above the body, shirt behind the back and shoe glow around 
     await expect(hat.locator('.cosmetic-aura-rays')).toHaveCSS('animation-name', 'cosmetic-aura-turn');
     await expect(shirt).toHaveCSS('pointer-events', 'none');
   };
+  await openJars(page);
   await checkPortrait('.character-companion-portrait');
   await page.getByRole('button', { name: 'Character profile', exact: true }).click();
   await checkPortrait('.character-stage');
