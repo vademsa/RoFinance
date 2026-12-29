@@ -76,3 +76,57 @@ export function suggestExpenseCategory({ amount, date, transactions, categories,
   const offsets = best.entries.map((entry) => entry.offset);
   return { category: best.category, from: clock(nowMinutes + Math.min(...offsets)), to: clock(nowMinutes + Math.max(...offsets)) };
 }
+
+const GUESS_DAYS = 180;
+/** Placeholder categories say nothing about what was bought. */
+const UNINFORMATIVE = new Set(['Khác', 'Chi tiêu ngân hàng', 'Thu nhập khác']);
+/** Everyday spending for someone without a history yet: [from, to, min, max, category id]. */
+const EVERYDAY: [number, number, number, number, string][] = [
+  [6 * 60, 9 * 60 + 30, 8_000, 60_000, 'default-expense-nec-breakfast'],
+  [10 * 60 + 45, 13 * 60 + 30, 20_000, 100_000, 'default-expense-nec-lunch'],
+  [18 * 60 + 30, 21 * 60, 25_000, 200_000, 'default-expense-nec-dinner'],
+];
+/** Fuel is paid in round notes, usually on the way home. */
+const isFuelStop = (minutes: number, amount: number) => minutes >= 17 * 60 + 45 && minutes <= 18 * 60 + 30 && [50_000, 60_000, 70_000, 80_000, 100_000].includes(amount);
+
+/** Best guess from payee, amount and time together. Unlike suggestExpenseCategory it
+ * accepts weak evidence, so use it only where the person confirms every entry. */
+export function guessCategory({ type, amount, date, time, payee, payeeOf, transactions, categories }: {
+  type: 'income' | 'expense'; amount: number; date: string; time: Date | null; payee: string; payeeOf: (transaction: Transaction) => string;
+  transactions: Transaction[]; categories: TransactionCategory[];
+}): { category: TransactionCategory; sure: boolean } | null {
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  const byName = new Map(categories.map((category) => [category.name, category]));
+  const minutes = time ? time.getHours() * 60 + time.getMinutes() : null;
+  const today = parseLocalDate(date)?.getTime();
+  if (!today) return null;
+  const scores = new Map<TransactionCategory, number>();
+  const learned = new Map<TransactionCategory, number>();
+  const add = (category: TransactionCategory | undefined, score: number) => { if (category) scores.set(category, (scores.get(category) || 0) + score); };
+  for (const tx of transactions) {
+    if (tx.type !== type || !(tx.amount > 0) || tx.loanId || tx.cryptoAssetId || tx.salaryCycleStart || UNINFORMATIVE.has(tx.category)) continue;
+    const day = parseLocalDate(tx.date.slice(0, 10))?.getTime();
+    if (!day || day > today || today - day > GUESS_DAYS * 86_400_000) continue;
+    const category = (tx.categoryId ? byId.get(tx.categoryId) : undefined) || byName.get(tx.category);
+    const recency = 0.5 ** ((today - day) / 86_400_000 / 60);
+    const near = Math.exp(-Math.abs(Math.log(tx.amount / amount)) / 0.25) * (tx.amount === amount ? 1.5 : 1);
+    const at = getEntryTime(tx);
+    // An unknown time is weak support, neither proof nor contradiction.
+    let habit = 0.5;
+    if (at && minutes !== null) {
+      const gap = Math.abs(at.getHours() * 60 + at.getMinutes() - minutes);
+      habit = Math.exp(-((Math.min(gap, DAY_MINUTES - gap) / 60) ** 2));
+    }
+    const score = recency * (near * habit + (payee && payeeOf(tx) === payee ? 4 : 0));
+    add(category, score);
+    if (category) learned.set(category, (learned.get(category) || 0) + score);
+  }
+  if (type === 'expense' && minutes !== null) {
+    if (isFuelStop(minutes, amount)) add(byId.get('default-expense-nec-fuel'), 0.8);
+    for (const [from, to, min, max, id] of EVERYDAY) if (minutes >= from && minutes <= to && amount >= min && amount <= max) add(byId.get(id), 0.4);
+  }
+  const [best] = [...scores].sort((left, right) => right[1] - left[1]);
+  if (!best || best[1] < 0.25) return null;
+  // On real entries a clear winner was right about three times in four, others one in three.
+  return { category: best[0], sure: (learned.get(best[0]) || 0) >= 0.5 && best[1] / [...scores.values()].reduce((sum, score) => sum + score, 0) >= MIN_SHARE };
+}

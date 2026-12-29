@@ -91,14 +91,14 @@ test('native cycle select renders every label in the chosen language', () => {
     setRuntimePreferences({ ...DEFAULT_APP_PREFERENCES, language: 'en' });
     const english = renderToStaticMarkup(React.createElement(TransactionList, props));
     assert.match(english, /<optgroup label="By financial cycle">/);
-    assert.match(english, /Current cycle:/);
+    assert.match(english, /Current · \d/);
     assert.match(english, />All history<\/option>/);
     assert.doesNotMatch(english, /Theo chu kỳ tài chính|Chu kỳ hiện tại/);
 
     setRuntimePreferences({ ...DEFAULT_APP_PREFERENCES, language: 'vi' });
     const vietnamese = renderToStaticMarkup(React.createElement(TransactionList, props));
     assert.match(vietnamese, /<optgroup label="Theo chu kỳ tài chính">/);
-    assert.match(vietnamese, /Chu kỳ hiện tại:/);
+    assert.match(vietnamese, /Hiện tại · \d/);
   } finally {
     setRuntimePreferences(DEFAULT_APP_PREFERENCES);
   }

@@ -420,18 +420,18 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
       {/* Header Banner */}
-      <div className="bg-[#121214] border border-zinc-800 rounded-[32px] p-6 shadow-2xl relative overflow-hidden">
+      <div className="bg-[#121214] border border-zinc-800 rounded-3xl sm:rounded-[32px] p-4 sm:p-6 shadow-2xl relative overflow-hidden">
         <div className="absolute top-0 right-0 w-96 h-96 bg-amber-500/5 rounded-full blur-3xl pointer-events-none" />
 
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
           <div className="flex items-center space-x-4">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 flex items-center justify-center shadow-lg shadow-amber-500/20 text-zinc-950 font-black">
+            <div className="hidden sm:flex shrink-0 w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 items-center justify-center shadow-lg shadow-amber-500/20 text-zinc-950 font-black">
               <Coins className="w-6 h-6" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="text-xl font-black text-white tracking-tight">
-                  Đầu Tư Tài Sản Số (Crypto Portfolio)
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                  Đầu Tư Tài Sản Số<span className="max-sm:hidden"> (Crypto Portfolio)</span>
                 </h2>
                 {isLiveConnected ? (
                   <span className="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
@@ -445,15 +445,15 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-zinc-400 mt-1">
+              <p className="hidden sm:block text-xs text-zinc-400 mt-1">
                 Theo dõi biến động thị trường & tính lợi nhuận danh mục tài sản mã hóa realtime
               </p>
             </div>
           </div>
 
-          <div className="flex items-center space-x-3 shrink-0">
+          <div className="grid grid-cols-[1fr_auto] gap-2 shrink-0 sm:flex sm:items-center sm:gap-3">
             {/* USD/VND exchange rate config */}
-            <div className="flex items-center space-x-2 bg-[#1c1c20] px-3.5 py-2 rounded-2xl border border-zinc-800">
+            <div className="flex min-h-11 items-center justify-center space-x-2 whitespace-nowrap bg-[#1c1c20] px-3.5 py-2 rounded-2xl border border-zinc-800">
               <span className="text-[11px] font-bold text-zinc-400">1 USDT =</span>
               <input
                 type="number"
@@ -467,7 +467,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
             <button
               onClick={fetchBinancePrices}
               disabled={isLoadingPrices}
-              className="px-3.5 py-2 bg-[#1c1c20] hover:bg-zinc-800 text-zinc-300 text-xs font-bold rounded-2xl border border-zinc-800 transition-all flex items-center space-x-2 disabled:opacity-50"
+              aria-label="Làm mới giá" className="min-h-11 min-w-11 justify-center px-3.5 py-2 bg-[#1c1c20] hover:bg-zinc-800 text-zinc-300 text-xs font-bold rounded-2xl border border-zinc-800 transition-all flex items-center space-x-2 disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-amber-400 ${isLoadingPrices ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Làm Mới</span>
@@ -475,7 +475,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
 
             <button
               onClick={() => handleOpenAddModal('BTC', 'Bitcoin', '60000')}
-              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs rounded-2xl transition-all shadow-lg shadow-amber-500/20 flex items-center space-x-1.5"
+              className="px-4 py-2 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-extrabold text-xs rounded-2xl transition-all shadow-lg shadow-amber-500/20 flex min-h-11 items-center justify-center space-x-1.5 max-sm:col-span-2"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
               <span>Thêm Tài Sản</span>
@@ -484,9 +484,9 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
         </div>
 
         {/* Bento Summary Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 mt-4 sm:mt-6">
           {/* Card 1: Total Portfolio Value */}
-          <div className="bg-[#18181b] p-5 rounded-2xl border border-zinc-800 sm:col-span-2 lg:col-span-2">
+          <div className="bg-[#18181b] p-4 sm:p-5 rounded-2xl border border-zinc-800 sm:col-span-2 lg:col-span-2">
             <div className="flex items-center justify-between text-xs text-zinc-400 font-semibold">
               <span>Tổng Giá Trị Hiện Tại</span>
               <DollarSign className="w-4 h-4 text-amber-400" />
@@ -506,7 +506,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
           </div>
 
           {/* Card 2: Total Capital Invested */}
-          <div className="bg-[#18181b] p-5 rounded-2xl border border-zinc-800">
+          <div className="bg-[#18181b] p-4 sm:p-5 rounded-2xl border border-zinc-800">
             <div className="flex items-center justify-between text-xs text-zinc-400 font-semibold">
               <span>Vốn Đầu Tư Ban Đầu</span>
               <ShieldCheck className="w-4 h-4 text-indigo-400" />
@@ -520,7 +520,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
           </div>
 
           {/* Purchases consume the selected jar budget, not necessarily FFA. */}
-          <div className="bg-[#18181b] p-5 rounded-2xl border border-zinc-800 flex flex-col justify-between">
+          <div className="bg-[#18181b] p-4 sm:p-5 rounded-2xl border border-zinc-800 flex flex-col justify-between">
             <div data-no-translate="true" className="flex items-center justify-between text-xs text-zinc-400 font-semibold">
               <span>{t('Nguồn vốn mua coin', 'Purchase funding')}</span>
               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
@@ -538,35 +538,35 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
       </div>
 
       {/* Sub Tabs: My Portfolio vs Binance Live Market */}
-      <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
-        <div className="flex items-center space-x-2 bg-[#121214] p-1.5 rounded-2xl border border-zinc-800">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center justify-between border-b border-zinc-800 pb-3">
+        <div className="grid grid-cols-2 gap-1.5 sm:flex sm:items-center bg-[#121214] p-1.5 rounded-2xl border border-zinc-800">
           <button
             onClick={() => setActiveSubTab('portfolio')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 ${
+            className={`px-2 sm:px-4 min-h-11 sm:min-h-0 justify-center py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 ${
               activeSubTab === 'portfolio'
                 ? 'bg-amber-500 text-zinc-950 shadow-md shadow-amber-500/20'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
             }`}
           >
             <Coins className="w-4 h-4" />
-            <span>Danh Mục Đang Nắm Giữ ({positions.length})</span>
+            <span><span className="sm:hidden">Đang giữ</span><span className="max-sm:hidden">Danh Mục Đang Nắm Giữ</span> ({positions.length})</span>
           </button>
 
           <button
             onClick={() => setActiveSubTab('market')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 ${
+            className={`px-2 sm:px-4 min-h-11 sm:min-h-0 justify-center py-2 rounded-xl text-xs font-bold transition-all flex items-center space-x-2 ${
               activeSubTab === 'market'
                 ? 'bg-amber-500 text-zinc-950 shadow-md shadow-amber-500/20'
                 : 'text-zinc-400 hover:text-white hover:bg-zinc-800'
             }`}
           >
             <Zap className="w-4 h-4" />
-            <span>Bảng Giá Binance Realtime</span>
+            <span className="sm:hidden">Bảng giá</span><span className="max-sm:hidden">Bảng Giá Binance Realtime</span>
           </button>
         </div>
 
         {activeSubTab === 'market' && (
-          <div className="relative w-64">
+          <div className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -588,7 +588,7 @@ export const CryptoInvestment: React.FC<CryptoInvestmentProps> = ({
             </h3>
             <button
               onClick={() => handleOpenAddModal('BTC', 'Bitcoin', '60000')}
-              className="px-3.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-xs font-bold rounded-xl border border-amber-500/20 transition-all flex items-center space-x-1"
+              className="shrink-0 whitespace-nowrap min-h-10 px-3.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 text-xs font-bold rounded-xl border border-amber-500/20 transition-all flex items-center space-x-1"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Thêm Coin Mới</span>

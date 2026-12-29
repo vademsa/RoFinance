@@ -1,4 +1,4 @@
-import { findBankByCode } from './banks';
+import { BANK_OPTIONS, findBankByCode } from './banks';
 
 export interface ParsedBankNotice {
   direction: 'income' | 'expense';
@@ -9,13 +9,16 @@ export interface ParsedBankNotice {
 }
 export type BankNoticeOutcome = { status: 'ok'; notice: ParsedBankNotice } | { status: 'secret' | 'unreadable' };
 
-export interface PendingBankNotice extends ParsedBankNotice { id: string; bankCode: string | null; receivedAt: string }
+export interface PendingBankNotice extends ParsedBankNotice { id: string; bankCode: string | null; accountTail?: string | null; receivedAt: string }
 export interface BankNoticeConnection {
   url: string | null;
   last: { at: string; status: 'saved' | 'duplicate' | 'secret' | 'unreadable' | 'full'; text: string | null } | null;
 }
 
 export const NOTICE_REFERENCE_PREFIX = 'notice:';
+/** A transfer between own accounts is one entry made from two alerts: `notice:<sent>+<received>`. */
+export const noticeIds = (reference: unknown) => typeof reference === 'string' && reference.startsWith(NOTICE_REFERENCE_PREFIX)
+  ? reference.slice(NOTICE_REFERENCE_PREFIX.length).split('+') : [];
 export const MAX_NOTICE_LENGTH = 2000;
 const MAX_AMOUNT = 1_000_000_000_000;
 const MAX_AGE_DAYS = 7;
@@ -88,6 +91,24 @@ export function parseBankNotice(raw: string, received: Date): BankNoticeOutcome 
   }
   if (!direction || !Number.isSafeInteger(amount) || amount < 1 || amount > MAX_AMOUNT) return { status: 'unreadable' };
   return { status: 'ok', notice: { direction, amount, date: noticeDate(text, received), description: noticeDescription(text) } };
+}
+
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase();
+const BANK_WORDS = BANK_OPTIONS.flatMap((bank) => [...new Set([bank.code, plain(bank.shortName).replace(/^VI /, ''), plain(bank.shortName).replace(/\s/g, '')])]
+  .map((word) => ({ word, code: bank.code as string }))).sort((a, b) => b.word.length - a.word.length);
+const NOTE_START = /(?:NOI DUNG|DIEN GIAI|MO TA|(?<![A-Z])ND|(?<![A-Z])REF|(?<![A-Z])GD\s*:\s*(?![+\-\d]))/;
+
+/** Which of the owner's accounts an alert is about. The transfer note may name
+ * the other side, so only the part before it is read. */
+export function readNoticeAccount(raw: string): { bankCode: string | null; accountTail: string | null } {
+  const text = plain(raw.normalize('NFC')).replace(/[\u00a0\u202f]/g, ' ');
+  const head = text.slice(0, NOTE_START.exec(text)?.index ?? text.length);
+  const own = /(?<![A-Z])(?:TK|TAI KHOAN|STK)(?:\s+(?!SO\b)([A-Z]{2,12}))?(?:\s+SO)?\s*[:.]?\s*((?:[\dX*•.]\s?){0,20}\d{3,})?/.exec(head);
+  const first = head.split('\n')[0].replace(/[^A-Z0-9 ]/g, ' ').trim();
+  const named = (value: string) => BANK_WORDS.find(({ word }) => value === word)?.code;
+  const bankCode = (own?.[1] && named(own[1])) || named(first)
+    || BANK_WORDS.find(({ word }) => word.length >= 3 && new RegExp(`^\\W*${word}\\W*(?:[:)]|TK)`).test(head))?.code || null;
+  return { bankCode, accountTail: own?.[2]?.replace(/\s/g, '').match(/\d+$/)?.[0].slice(-4) || null };
 }
 
 /** Text naming its own time or balance can only be the same event if repeated. */

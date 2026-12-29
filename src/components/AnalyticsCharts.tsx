@@ -60,13 +60,13 @@ function MetricCard({
     cyan: 'border-cyan-500/20 bg-cyan-500/10 text-cyan-400',
   };
   return (
-    <div className={'min-w-0 rounded-2xl border p-4 ' + tones[tone]}>
+    <div className={'min-w-0 rounded-2xl border p-3 sm:p-4 ' + tones[tone]}>
       <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide">
         {icon}
         <span>{label}</span>
       </div>
-      <p className="mt-2 break-words font-mono text-xl font-black text-white sm:text-2xl">{value}</p>
-      <p className="mt-1 text-[11px] leading-relaxed text-zinc-400">{detail}</p>
+      <p className="mt-2 break-words font-mono text-base font-black text-white max-sm:tracking-tight sm:text-2xl">{value}</p>
+      <p className="mt-1 hidden text-[11px] leading-relaxed text-zinc-400 sm:block">{detail}</p>
     </div>
   );
 }
@@ -369,7 +369,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
             <BarChart3 className="h-5 w-5 text-indigo-400" />
             <h2 className="text-xl font-black tracking-tight text-white">{labels.title}</h2>
           </div>
-          <p className="mt-1 text-xs text-zinc-400">{labels.subtitle}</p>
+          <p className="mt-1 hidden text-xs text-zinc-400 sm:block">{labels.subtitle}</p>
           <p className="mt-2 text-[11px] font-medium text-indigo-300">{cycleLabel(selected.start, selected.end)}</p>
         </div>
         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end">
@@ -403,7 +403,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
         </div>
       </header>
 
-      <section aria-label={labels.title} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label={labels.title} className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         <MetricCard label={labels.income} value={formatVND(selected.income, isAmountsHidden)} detail={labels.incomeDetail} tone="emerald" icon={<ArrowDownRight className="h-4 w-4" />} />
         <MetricCard label={labels.expense} value={formatVND(selected.expense, isAmountsHidden)} detail={labels.expenseDetail} tone="rose" icon={<ArrowUpRight className="h-4 w-4" />} />
         <MetricCard

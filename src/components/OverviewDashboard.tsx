@@ -29,6 +29,9 @@ const button = 'inline-flex min-h-11 cursor-pointer items-center justify-center 
 const select = 'min-h-11 min-w-0 rounded-xl border border-zinc-700 bg-[#121214] px-3 py-2 text-base text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:text-xs';
 const PAGE_SIZE = 5;
 
+/** Calendar cells are narrow: "1.20 triệu ₫" becomes "1.20tr". */
+const shortCell = (amount: number) => formatShortVND(amount).replace(/\s*₫$/, '').replace(' triệu', 'tr');
+
 export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccounts, summaries, monthlyIncome, resetDay, customCategories, safetyInvestments = [],
   isAmountsHidden, onManageJars, onManageAccounts, onAddTransaction, onEditTransaction, onRecordLoan }: OverviewDashboardProps) {
   const language = getRuntimePreferences().language;
@@ -187,7 +190,7 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
             <button type="button" className={button + ' min-w-11 px-2'} aria-label={t('Tháng sau trong chu kỳ', 'Next month in cycle')} disabled={month >= period.end.slice(0, 7)} onClick={() => moveMonth(1)}><ChevronRight size={16} aria-hidden="true"/></button></div>
         </header>
         <div className="grid grid-cols-7 border-b border-zinc-800 text-center text-[10px] text-zinc-400">{(language === 'en' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']).map(day => <span key={day} className="py-2">{day}</span>)}</div>
-        <div className="grid grid-cols-7">
+        <div data-ui="calendar-days" className="grid grid-cols-7">
           {getDashboardCalendar(month).map(date => {
             const day = byDate.get(date);
             const inMonth = date.startsWith(month), inPeriod = date >= period.start && date <= period.end;
@@ -197,12 +200,12 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
             const moneyLabel = isAmountsHidden ? t('Số tiền đã ẩn', 'Amounts hidden') : `${t('Thu', 'Income')} ${formatVND(day?.income || 0)}, ${t('Chi tiêu', 'Spending')} ${formatVND(spending)}, ${t('Chuyển vào tiết kiệm', 'Transfer to savings')} ${formatVND(day?.savings || 0)}`;
             const content = <><span className={'mb-1 block text-xs font-semibold ' + (selectable ? 'text-zinc-200' : 'text-zinc-500')}>{Number(date.slice(8))}{date === today && <span className="sr-only"> · {t('Hôm nay', 'Today')}</span>}</span>
               {day && day.count > 0 ? isAmountsHidden ? <span className="block text-[9px] text-zinc-400">••••</span> : <>
-                {day.income > 0 && <span className="block truncate text-[9px] font-medium text-emerald-400 sm:text-[10px]">+{formatShortVND(day.income)}</span>}
-                {spending > 0 && <span className="block truncate text-[9px] font-medium text-rose-400 sm:text-[10px]">−{formatShortVND(spending)}</span>}</>
+                {day.income > 0 && <span className="block truncate text-[9px] font-medium text-emerald-400 sm:text-[10px]">+{shortCell(day.income)}</span>}
+                {spending > 0 && <span className="block truncate text-[9px] font-medium text-rose-400 sm:text-[10px]">−{shortCell(spending)}</span>}</>
                 : selectable ? <span aria-hidden="true" className="text-[10px] text-zinc-500">—</span> : null}
-              {(day?.savings || 0) > 0 && <span data-calendar-savings className="mt-0.5 block truncate text-[9px] font-semibold text-cyan-300 sm:text-[10px]">{t('TK', 'Sav.')}{!isAmountsHidden && ` ${formatShortVND(day!.savings)}`}</span>}
-              {(day?.lent || 0) > 0 && <span data-calendar-lending className="block truncate text-[9px] text-sky-300">{t('Cho vay', 'Lent')}{!isAmountsHidden && ` ${formatShortVND(day!.lent!)}`}</span>}
-              {(day?.recovered || 0) > 0 && <span data-calendar-recovered className="block truncate text-[9px] text-sky-300">{t('Thu gốc', 'Recovered')}{!isAmountsHidden && ` ${formatShortVND(day!.recovered!)}`}</span>}
+              {(day?.savings || 0) > 0 && <span data-calendar-savings className="mt-0.5 block truncate text-[9px] font-semibold text-cyan-300 sm:text-[10px]">{t('TK', 'Sav.')}{!isAmountsHidden && ` ${shortCell(day!.savings)}`}</span>}
+              {(day?.lent || 0) > 0 && <span data-calendar-lending className="block truncate text-[9px] text-sky-300">{t('Cho vay', 'Lent')}{!isAmountsHidden && ` ${shortCell(day!.lent!)}`}</span>}
+              {(day?.recovered || 0) > 0 && <span data-calendar-recovered className="block truncate text-[9px] text-sky-300">{t('Thu gốc', 'Recovered')}{!isAmountsHidden && ` ${shortCell(day!.recovered!)}`}</span>}
               {isBoundary && inMonth && <span aria-hidden="true" className="mt-1 block text-[8px] font-semibold text-indigo-300">{t('Kỳ mới', 'New cycle')}</span>}</>;
             const className = 'min-h-16 min-w-0 border-b border-r border-zinc-800 px-1 py-2 text-left last:border-r-0 sm:px-2 ';
             return selectable ? <button key={date} type="button" data-date={date} aria-pressed={selectedDate === date}

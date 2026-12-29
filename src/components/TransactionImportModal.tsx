@@ -105,7 +105,8 @@ export const TransactionImportModal: React.FC<Props> = ({ mode, onClose, onSave,
       const hardDuplicate = Boolean(bankId && (existingBankIds.has(bankId) || seenRefs.has(bankId)));
       // A statement line has its own reference, so match alerts by account, day and amount.
       const fromNotice = Boolean(chosenAccount) && transactions.some((tx) => tx.bankTransactionId?.startsWith(NOTICE_REFERENCE_PREFIX) &&
-        tx.type === item.type && tx.amount === item.amount && (!tx.bankAccountId || tx.bankAccountId === chosenAccount!.id) &&
+        tx.amount === item.amount && (tx.type === 'transfer' ? (item.type === 'income' ? tx.transferToBankAccountId : tx.bankAccountId) === chosenAccount!.id
+          : tx.type === item.type && (!tx.bankAccountId || tx.bankAccountId === chosenAccount!.id)) &&
         Math.abs(Date.parse(tx.date) - Date.parse(item.date)) <= 86_400_000);
       const softDuplicate = fromNotice || !bankId && (possibleDuplicate || seenFallback.has(fallback));
       if (bankId) seenRefs.add(bankId); else seenFallback.add(fallback);

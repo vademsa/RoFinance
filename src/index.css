@@ -191,6 +191,9 @@ html[data-theme='light'] [class*="border-zinc-8"],
 html[data-theme='light'] [class*="border-zinc-7"] {
   border-color: #d4d4d8 !important;
 }
+html[data-theme='light'] [class*='divide-zinc-800'] > * {
+  border-color: #e4e4e7;
+}
 html[data-theme='light'] .border-zinc-600 {
   border-color: #a1a1aa !important;
 }
@@ -370,6 +373,12 @@ html[data-theme='light'] ::-webkit-scrollbar-track {
 }
 html[data-theme='light'] ::-webkit-scrollbar-thumb {
   background: #a1a1aa;
+}
+
+/* 8-10px labels are unreadable on a phone. The calendar cells are 48px wide, so they stay a step smaller. */
+@media (max-width: 767px) {
+  .text-\[8px\], .text-\[9px\], .text-\[10px\] { font-size: 11px; }
+  [data-ui='calendar-days'] :is(.text-\[8px\], .text-\[9px\], .text-\[10px\]) { font-size: 10px; }
 }
 
 /* iOS Safari zooms focused controls whose computed font size is below 16px. */

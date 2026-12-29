@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { identifiesOneEvent, parseBankNotice } from '../../shared/bankNotice';
+import { identifiesOneEvent, parseBankNotice, readNoticeAccount } from '../../shared/bankNotice';
 
 const received = new Date('2026-12-27T01:05:00Z'); // 08:05 in Vietnam.
 const read = (text: string) => { const result = parseBankNotice(text, received); return result.status === 'ok' ? result.notice : result.status; };
@@ -48,4 +48,16 @@ test('only text with a time or balance identifies a single event', () => {
   assert.equal(identifiesOneEvent('-22,000VND 08:01'), true);
   assert.equal(identifiesOneEvent('-22,000VND\nSố dư: VND 100,000'), true);
   assert.equal(identifiesOneEvent('-22,000VND TAP HOA'), false);
+});
+
+test('finds the owner account without being fooled by the transfer note', () => {
+  const read = (text: string) => { const { bankCode, accountTail } = readNoticeAccount(text); return [bankCode, accountTail]; };
+  assert.deepEqual(read(cases[0][1]), ['VCB', '6789']);
+  assert.deepEqual(read(cases[1][1]), [null, '8901']);
+  assert.deepEqual(read('Techcombank\n' + cases[1][1]), ['TCB', '8901']);
+  assert.deepEqual(read(cases[3][1]), [null, '789']);
+  assert.deepEqual(read(cases[5][1]), ['ACB', '4567']);
+  assert.deepEqual(read(cases[6][1]), ['TPB', '1234']);
+  assert.deepEqual(read('- VND 10,000\nSố dư: VND 5,000\nND: chuyen den TK VCB 0123456212'), [null, null]);
+  assert.deepEqual(read('Bạn có giao dịch mới'), [null, null]);
 });

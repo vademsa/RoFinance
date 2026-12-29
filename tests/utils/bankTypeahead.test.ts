@@ -31,6 +31,7 @@ test('repeated initials cycle through matching banks and wrap', () => {
   const fourth = advanceBankTypeahead(third.state, 's', third.code!, 2300);
   assert.equal(fourth.code, 'SHOPEEPAY');
   assert.equal(advanceBankTypeahead(fourth.state, 's', fourth.code!, 2400).code, 'SEAB');
+  assert.equal(advanceBankTypeahead(first.state, 's', first.code!, 9000).code, 'STB');
 });
 
 test('a pause starts a new search and unmatched prefixes do not select arbitrary values', () => {

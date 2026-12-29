@@ -4,6 +4,7 @@ import {
   findPaymentMethodByName,
 } from '../shared/banks';
 import { CUSTOM_JAR_PLAN_ID, findJarPlan, JAR_PLAN_DEFINITIONS } from '../src/constants/jarPlans';
+import { noticeIds } from '../shared/bankNotice';
 import { isBankOnlyIncome, isBankOnlyExpense, isBankTransfer } from '../shared/transactions';
 import { validateSafetyInvestmentCashflow } from '../src/utils/safetyInvestments';
 import type { SafetyInvestment } from '../src/types';
@@ -230,15 +231,18 @@ function validateTransactions(
       const source = bankAccounts.find(a => a.id === rawTransaction.bankAccountId);
       const destination = bankAccounts.find(a => a.id === rawTransaction.transferToBankAccountId);
       if (!isBankTransfer(rawTransaction) || !source || !destination || source.id === destination.id ||
-        rawTransaction.salaryCycleStart === undefined || rawTransaction.allocations !== undefined ||
+        // Outside a salary split, only a pair of bank alerts (one per account) makes a transfer.
+        (rawTransaction.salaryCycleStart === undefined && noticeIds(rawTransaction.bankTransactionId).filter(Boolean).length !== 2) ||
+        rawTransaction.allocations !== undefined ||
         rawTransaction.transferToJarId !== undefined || !hasSafeText(rawTransaction.category, 100) ||
         !hasSafeText(rawTransaction.description, 500) || !isDateKey(rawTransaction.date)) {
         return { error: 'Chuyển khoản nội bộ phải dùng hai tài khoản đã lưu khác nhau' };
       }
       value.push({ id: rawTransaction.id, type: 'transfer', jarId: '', amount,
         bankAccountId: source.id, transferToBankAccountId: destination.id,
-        salaryCycleStart: rawTransaction.salaryCycleStart, date: rawTransaction.date,
+        ...(rawTransaction.salaryCycleStart === undefined ? {} : { salaryCycleStart: rawTransaction.salaryCycleStart }), date: rawTransaction.date,
         category: rawTransaction.category, description: rawTransaction.description,
+        ...(rawTransaction.bankTransactionId ? { bankTransactionId: rawTransaction.bankTransactionId } : {}),
         paymentMethodCode: source.bankCode, bankName: source.bankName,
         sourceBankCode: source.bankCode, sourceAccountNumber: source.accountNumber,
         destinationBankCode: destination.bankCode, recipientAccount: destination.accountNumber });

@@ -59,7 +59,7 @@ export interface Transaction {
   jarId: string;
   bankAccountId?: string; // Direct bank income/expense uses an empty jarId and no allocations.
   transferToBankAccountId?: string; // Internal cash transfer; never changes jar limits or income/expense totals.
-  salaryCycleStart?: string; // Links the salary receipt(s) and any internal transfers for a financial cycle.
+  salaryCycleStart?: string; // Links the salary receipt(s) and their internal transfers for a financial cycle; other internal transfers have none.
   salarySource?: 'external'; // Salary from an untracked account, received directly by allocated accounts.
   category: string;
   categoryId?: string;

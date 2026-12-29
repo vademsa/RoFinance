@@ -128,9 +128,9 @@ export const JarManagement: React.FC<JarManagementProps> = ({
         <div className="absolute -right-16 -bottom-16 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute left-1/3 -top-20 w-60 h-60 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 relative z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-6 relative z-10">
           <div>
-            <div className="inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 text-xs font-bold mb-3">
+            <div className="hidden sm:inline-flex items-center space-x-2 px-3 py-1 rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 text-xs font-bold mb-3">
               <Wallet className="w-3.5 h-3.5" />
               <span>Sức Khỏe Tài Chính Tháng Này</span>
             </div>
@@ -154,7 +154,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                 </span>
               </button>
             </div>
-            <p className="text-xs text-zinc-400 mt-2 max-w-xl leading-relaxed">
+            <p className="hidden sm:block text-xs text-zinc-400 mt-2 max-w-xl leading-relaxed">
               Chọn mẫu phù hợp hoặc tự điều chỉnh các hũ theo thu nhập và phong cách sống của bạn.
             </p>
             <p className="mt-2 text-xs font-semibold text-indigo-300">Hũ là hạn mức chi tiêu theo chu kỳ, không phải số dư thực trong ngân hàng.</p>
@@ -170,14 +170,14 @@ export const JarManagement: React.FC<JarManagementProps> = ({
             </button>
             <button
               onClick={onOpenIncomeModal}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex items-center space-x-1.5"
+              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex min-h-11 items-center justify-center space-x-1.5"
             >
               <Wallet className="w-4 h-4" />
               <span>Cập Nhật Thu Nhập</span>
             </button>
             <button
               onClick={() => onOpenTransactionModal()}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-indigo-600/20 transition-all flex items-center space-x-1.5"
+              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-indigo-600/20 transition-all flex min-h-11 items-center justify-center space-x-1.5"
             >
               <Plus className="w-4 h-4" />
               <span>Ghi Nhận Chi Tiêu</span>
@@ -186,12 +186,12 @@ export const JarManagement: React.FC<JarManagementProps> = ({
         </div>
 
         {/* Stats Bento Sub-Grid */}
-        <div className="grid grid-cols-1 min-[400px]:grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 mt-6 sm:mt-8 pt-4 sm:pt-6 border-t border-zinc-800 relative z-10">
-          <div className="bg-[#1c1c20] p-4 rounded-2xl border border-zinc-800/80">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-4 mt-4 sm:mt-8 pt-4 sm:pt-6 border-t border-zinc-800 relative z-10">
+          <div className="min-w-0 bg-[#1c1c20] p-3 sm:p-4 rounded-2xl border border-zinc-800/80">
             <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Tổng Hạn Mức</div>
             <div className="text-base sm:text-lg font-black text-white mt-1 font-mono">{formatVND(totalBudget, isAmountsHidden)}</div>
           </div>
-          <div className="bg-[#1c1c20] p-4 rounded-2xl border border-zinc-800/80">
+          <div className="min-w-0 bg-[#1c1c20] p-3 sm:p-4 rounded-2xl border border-zinc-800/80">
             <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Đã Chi Tiêu</div>
             <div
               className={`text-base sm:text-lg font-black mt-1 font-mono ${
@@ -201,14 +201,14 @@ export const JarManagement: React.FC<JarManagementProps> = ({
               {formatVND(totalSpent, isAmountsHidden)} <span className="text-xs font-sans font-semibold">({overallUsagePercent.toFixed(1)}%)</span>
             </div>
           </div>
-          <div className="bg-[#1c1c20] p-4 rounded-2xl border border-zinc-800/80">
+          <div className="min-w-0 bg-[#1c1c20] p-3 sm:p-4 rounded-2xl border border-zinc-800/80">
             <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Thặng Dư Còn Lại</div>
             <div className={`text-base sm:text-lg font-black mt-1 font-mono ${totalRemaining < 0 ? 'text-rose-400' : 'text-indigo-300'}`}>
               {formatVND(totalRemaining, isAmountsHidden)}
             </div>
           </div>
 
-          <div className="bg-[#1c1c20] p-4 rounded-2xl border border-zinc-800/80">
+          <div className="min-w-0 bg-[#1c1c20] p-3 sm:p-4 rounded-2xl border border-zinc-800/80">
             <div className="text-[10px] font-bold text-zinc-400 uppercase tracking-wider">Trạng Thái An Toàn</div>
             <div className="flex items-center space-x-1.5 mt-1.5">
               {overallUsagePercent > 100 ? (
@@ -238,7 +238,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
           <h3 className="text-lg font-black text-white tracking-tight flex items-center space-x-2">
             <span>Danh Sách {jars.length} Hũ Tài Chính</span>
           </h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
+          <p className="hidden sm:block text-xs text-zinc-400 mt-0.5">
             Mỗi hũ liên kết với tài khoản ngân hàng riêng biệt và có cảnh báo ngưỡng chi tiêu tự động
           </p>
         </div>
@@ -246,7 +246,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
         {onOpenDebtModal && (
           <button
             onClick={onOpenDebtModal}
-            className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-2xl text-xs font-bold transition-all flex items-center space-x-1.5 shrink-0"
+            className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-2xl text-xs font-bold transition-all flex min-h-11 items-center justify-center space-x-1.5 shrink-0"
           >
             <CreditCard className="w-4 h-4 text-rose-400" />
             <span>Tự Tính % Hũ DEBT & Quản Lý Nợ</span>
@@ -255,7 +255,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
       </div>
 
       {/* Financial jars Bento grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
         {jars.map((jar) => {
           const normalizedJar = normalizeJarBudgetState(jar);
           const carryoverTotal = getCarryoverTotal(normalizedJar);
@@ -302,7 +302,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                         (normalizedJar.bankCode ? 'MANUAL' : ''));
                       setSaveError('');
                     }}
-                    className="p-2 text-zinc-500 hover:text-white hover:bg-zinc-800 rounded-xl transition-colors"
+                    className="-mr-2 -mt-2 flex h-11 w-11 shrink-0 items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 rounded-xl transition-colors sm:m-0"
                     title="Chỉnh sửa thông số hũ"
                   >
                     <Edit2 className="w-4 h-4" />
@@ -310,7 +310,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                 </div>
 
                 {/* Bank Associated */}
-                <div className="mt-4 bg-[#1c1c20] p-3 rounded-2xl border border-zinc-800 flex flex-col min-[380px]:flex-row min-[380px]:items-center justify-between gap-1.5 text-xs">
+                <div className={`${jar.bankCode ? '' : 'max-sm:hidden '}mt-3 sm:mt-4 bg-[#1c1c20] px-3 py-2 sm:py-3 rounded-2xl border border-zinc-800 flex flex-col min-[380px]:flex-row min-[380px]:items-center justify-between gap-1.5 text-xs`}>
                   <div className="flex items-center space-x-2 min-w-0">
                     <Building2 className="w-4 h-4 text-indigo-400" />
                     <span className="font-bold text-zinc-200">{jar.bankName}</span>
@@ -320,7 +320,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
               </div>
 
               {/* Progress Bar & Amounts */}
-              <div className="my-6 space-y-2.5">
+              <div className="my-3 sm:my-6 space-y-2.5">
                 {jar.code === 'SAFE' && <SafetyFundSummary investments={safetyInvestments} onUpdate={onUpdateSafetyInvestment} hidden={isAmountsHidden} />}
                 <div className="flex items-center justify-between text-xs font-bold">
                   <span className="text-zinc-400">Đã chi / Hạn mức:</span>
@@ -330,7 +330,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                 </div>
 
                 {/* Progress Bar Container */}
-                <div className="w-full h-3 bg-zinc-800/80 rounded-full overflow-hidden p-0.5 border border-zinc-700/50">
+                <div className="w-full h-2.5 sm:h-3 bg-zinc-800 rounded-full overflow-hidden p-0.5 border border-zinc-700">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${
                       isDanger ? 'bg-rose-500' : isWarning ? 'bg-amber-500' : 'bg-indigo-500'
@@ -393,7 +393,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
               <div className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center gap-2">
                 <button
                   onClick={() => onOpenTransactionModal(jar.id)}
-                  className="flex-1 py-2.5 px-3 bg-[#1c1c20] hover:bg-zinc-800 text-zinc-200 font-bold text-xs rounded-xl transition-all border border-zinc-800 flex items-center justify-center space-x-1.5 min-w-[100px]"
+                  className="flex-1 min-h-11 py-2.5 px-3 bg-[#1c1c20] hover:bg-zinc-800 text-zinc-200 font-bold text-xs rounded-xl transition-all border border-zinc-800 flex items-center justify-center space-x-1.5 min-w-[100px]"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Ghi Chi Tiêu</span>

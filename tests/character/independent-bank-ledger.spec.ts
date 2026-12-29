@@ -51,6 +51,8 @@ test('legacy jar-derived balances are preserved, marked for review, and can be r
   data.bankAccounts = [{ id: 'old-bank', bankCode: 'TCB', bankName: 'Techcombank', accountNumber: '123456789', accountHolder: 'TEST', balance: 6000000, lastSynced: '', status: 'connected', isManuallyAdded: false }];
   await page.route('**/api/bank/balance', async route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ success: true, newBalance: route.request().postDataJSON().balance, lastSynced: 'Confirmed' }) }));
   await page.goto('/'); await page.getByRole('button', { name: 'Transactions', exact: true }).click();
+  await expect(page.getByText('1 to confirm')).toBeVisible();
+  await page.getByRole('button', { name: /^Account balances/ }).click();
   await expect(page.getByText(/^Confirm actual balance:/)).toBeVisible();
   await expect.poll(() => fixture.finance().bankAccounts[0].openingBalance).toBe(6000000);
   expect(fixture.finance().bankAccounts[0].balance).toBe(6000000);
@@ -62,6 +64,8 @@ test('legacy jar-derived balances are preserved, marked for review, and can be r
   await expect.poll(() => fixture.finance().bankAccounts[0].balanceReconciled).toBe(true);
   expect(fixture.finance().jars).toEqual(before);
   await page.reload(); await page.getByRole('button', { name: 'Transactions', exact: true }).click();
-  await expect(page.getByText(/^Confirm actual balance:/)).toHaveCount(0);
+  await page.getByRole('button', { name: /^Account balances/ }).click();
+  await expect(page.getByText('Independent account ledger')).toBeVisible();
+  await expect(page.getByText(/^Confirm actual balance:|to confirm$/)).toHaveCount(0);
   expect(fixture.finance().bankAccounts[0].balance).toBe(5000000);
 });

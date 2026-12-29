@@ -93,11 +93,7 @@ html[data-theme='light'] .mobile-refresh-label {
 }
 
 .mobile-app-content {
-  padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)) !important;
-}
-
-.mobile-ai-launcher {
-  bottom: calc(5.5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)) !important;
 }
 
 .mobile-ai-panel {
@@ -120,5 +116,68 @@ html[data-theme='light'] .mobile-refresh-label {
 }
 
 .mobile-ai-panel[data-compact='true'] .mobile-ai-suggestions {
+  display: none;
+}
+
+.app-toast-viewport {
+  top: calc(4rem + env(safe-area-inset-top, 0px));
+}
+
+/* Keep every dialog clear of the status bar, the notch and the home indicator. */
+.fixed.inset-0:not(dialog) {
+  padding-top: max(0.75rem, calc(env(safe-area-inset-top) + 0.25rem));
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.fixed.inset-0.items-center:not(dialog) {
+  align-items: safe center;
+}
+
+.fixed.inset-0:not(dialog) > [class*='max-h-'] {
+  max-height: 100%;
+}
+
+/* Scroll inside the card instead of sliding it under the clock. */
+.fixed.inset-0.overflow-y-auto:not(dialog) > * {
+  margin-block: 0;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.fixed.inset-0:not(dialog) [class*='max-h-[75'] {
+  max-height: 62dvh;
+}
+
+dialog.fixed.inset-0,
+dialog.fixed.inset-0 > [class*='max-h-'] {
+  max-height: min(85dvh, calc(100dvh - 2 * env(safe-area-inset-top) - 1rem));
+}
+
+/* The bottom bar already has the add button and the header the character button. */
+.mobile-app-shell #new-transaction-button:not([data-past-cycle]),
+.mobile-app-shell [data-ui='transactions-title'],
+.mobile-app-shell .character-companion,
+.mobile-app-shell [data-ui='leaderboard-jump'] {
+  display: none;
+}
+
+.mobile-app-shell [data-ui='transactions-panel'] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+}
+
+/* Comfortable touch targets. In the base layer, so an explicit size still wins. */
+@layer base {
+  .mobile-app-shell main :is(button, select, summary):not([data-calendar-day]),
+  .fixed.inset-0 :is(button, select, summary):not([role='switch'], [role='checkbox'], [role='option']) {
+    min-height: 2.5rem;
+  }
+}
+
+/* A tap leaves the button focused, which would keep its tooltip open. */
+.mobile-safe-header button > span.pointer-events-none.absolute {
   display: none;
 }

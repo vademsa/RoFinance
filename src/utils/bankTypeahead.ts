@@ -12,7 +12,8 @@ const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u0
 export function advanceBankTypeahead(state: BankTypeaheadState, key: string, currentCode: string, now: number) {
   const character = normalize(key);
   const previous = now - state.typedAt < 1000 ? state.query : '';
-  const cycle = previous === character;
+  // The same letter again moves on even after a pause; otherwise a slow typist stays on the first match.
+  const cycle = previous === character || (previous === '' && state.query === character);
   const query = cycle ? character : previous + character;
   const matches = BANK_OPTIONS.filter(bank => [bank.code, bank.shortName, bank.name,
     ...('aliases' in bank ? bank.aliases : []),

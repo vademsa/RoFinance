@@ -106,6 +106,7 @@ test('newly synchronized jar links auto-select their account; account editing, l
   await dialog.locator('#transaction-jar').selectOption('jar-play');
   await expect(dialog.locator('#transaction-payment-method')).toHaveValue('bank-jar-play');
   await dialog.getByRole('button', { name: /^(Cancel|Hủy)$/ }).click();
+  await page.getByRole('button', { name: /^(Account balances|Số dư \d+ tài khoản)/ }).click();
   await page.getByRole('button', { name: /^(Manage accounts|Quản lý tài khoản)$/ }).click();
   const manager = page.locator('.max-w-3xl').filter({ has: page.getByRole('heading', { name: /^(Accounts & Balances|Tài Khoản & Số Dư)$/ }) });
   await manager.getByRole('button', { name: /^(Add Account|Thêm tài khoản)/ }).click();

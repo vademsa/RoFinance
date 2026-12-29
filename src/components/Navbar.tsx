@@ -16,6 +16,8 @@ import {
   House,
   Eye,
   EyeOff,
+  Plus,
+  Sparkles,
 } from 'lucide-react';
 import type { AppPreferences } from '../lib/preferences';
 import { isNativeApp, type AuthUser } from '@platform';
@@ -37,6 +39,10 @@ interface NavbarProps {
   onToggleHideAmounts?: () => void;
   onOpenBankNotices?: () => void;
   onOpenStorage?: () => void;
+  /** Phone app only: these replace the buttons that would float over the page. */
+  onAdd?: () => void;
+  onOpenAI?: () => void;
+  aiButtonRef?: React.Ref<HTMLButtonElement>;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -50,6 +56,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleHideAmounts,
   onOpenBankNotices,
   onOpenStorage,
+  onAdd,
+  onOpenAI,
+  aiButtonRef,
 }) => {
   const isSimple = preferences.experience === 'simple';
   const [isSettingsOpen, setIsSettingsOpen] = useNavigationState('overlay.settings', false);
@@ -94,9 +103,9 @@ export const Navbar: React.FC<NavbarProps> = ({
     theme: resolvedTheme === 'light' ? 'dark' : 'light',
   });
   return (
-    <header data-ui="app-header" className={`${isNativeApp ? 'mobile-safe-header relative shrink-0 ' : 'sticky top-0 '}z-30 bg-[#09090b]/90 backdrop-blur-md text-zinc-100 pt-2 sm:pt-4 px-2 sm:px-6 lg:px-8`}>
+    <header data-ui="app-header" className={`${isNativeApp ? 'mobile-safe-header relative shrink-0 border-b border-zinc-800 bg-[#121214] px-3 ' : 'sticky top-0 bg-[#09090b]/90 backdrop-blur-md pt-2 sm:pt-4 px-2 sm:px-6 lg:px-8 '}z-30 text-zinc-100`}>
       <div className="max-w-7xl mx-auto">
-        <div className="bg-[#121214] border border-zinc-800 rounded-2xl sm:rounded-3xl px-3 sm:px-6 py-2.5 sm:py-3.5 shadow-xl flex items-center justify-between">
+        <div className={`flex items-center justify-between ${isNativeApp ? 'pb-2' : 'bg-[#121214] border border-zinc-800 rounded-2xl sm:rounded-3xl px-3 sm:px-6 py-2.5 sm:py-3.5 shadow-xl'}`}>
           {/* Logo & Brand */}
           <div className="flex min-w-0 shrink items-center">
             <BrandLogo className="h-10 w-10 shrink-0 min-[480px]:hidden"/>
@@ -170,7 +179,13 @@ export const Navbar: React.FC<NavbarProps> = ({
               className={`group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${activeTab === 'character' ? 'border-indigo-500 bg-indigo-500/15 text-indigo-300' : 'border-zinc-800 bg-[#1c1c20] text-zinc-400 hover:text-white'}`}>
               <Smile className="h-4 w-4"/><HeaderTooltip label={preferences.language === 'en' ? 'Character profile' : 'Hồ sơ nhân vật'}/>
             </button>}
-            <button
+            {onOpenAI && <button ref={aiButtonRef} type="button" onClick={onOpenAI} data-no-translate="true"
+              aria-label={preferences.language === 'en' ? 'Open AI financial assistant' : 'Mở trợ lý tài chính AI'}
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-indigo-500/40 bg-indigo-500/15 text-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+              <Sparkles className="h-4 w-4" aria-hidden="true"/>
+            </button>}
+            {/* The phone header is narrow; the theme is also in Settings. */}
+            {!isNativeApp && <button
               type="button"
               onClick={toggleTheme}
               className="group relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-zinc-800 bg-[#1c1c20] text-zinc-400 transition-colors hover:border-zinc-700 hover:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/60"
@@ -178,7 +193,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             >
               {resolvedTheme === 'light' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
               <HeaderTooltip label={resolvedTheme === 'light' ? 'Giao diện tối' : 'Giao diện sáng'} />
-            </button>
+            </button>}
 
             <button
               type="button"
@@ -196,23 +211,27 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {isNativeApp ? createPortal(<nav aria-label="Điều hướng chính" className={`mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 grid ${isSimple ? 'grid-cols-3' : 'grid-cols-4'} gap-2 border-t border-zinc-800 bg-[#121214]/95 px-2 pt-2 text-[11px] font-semibold shadow-2xl backdrop-blur-lg`}>
+        {isNativeApp ? createPortal(<nav aria-label="Điều hướng chính" className={`mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 grid ${isSimple ? 'grid-cols-4' : 'grid-cols-5'} gap-1 border-t border-zinc-800 bg-[#121214]/95 px-2 pt-2 text-[11px] font-semibold shadow-2xl backdrop-blur-lg`}>
           {([
             ['jars', House, preferences.language === 'en' ? 'Overview' : 'Tổng quan'],
             ['transactions', ReceiptText, preferences.language === 'en' ? 'Transactions' : 'Giao dịch'],
             ['crypto', Coins, preferences.language === 'en' ? 'Investments' : 'Đầu tư'],
             ['analytics', PieChart, preferences.language === 'en' ? 'Analytics' : 'Thống kê'],
           ] as const).filter(([tab]) => !isSimple || tab !== 'crypto').map(([tab, Icon, label]) => (
-            <button
-              key={tab}
+            <React.Fragment key={tab}><button
               type="button"
               onClick={() => setActiveTab(tab)}
               aria-current={activeTab === tab ? 'page' : undefined}
-              className={`flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl px-1 transition-colors focus-visible:outline-2 focus-visible:outline-indigo-400 ${activeTab === tab ? tab === 'crypto' ? 'bg-amber-500 text-zinc-950' : 'bg-indigo-600 text-white' : tab === 'crypto' ? 'text-amber-400' : 'text-zinc-400'}`}
+              className={`flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 whitespace-nowrap rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-indigo-400 ${activeTab === tab ? 'font-extrabold text-indigo-300' : 'text-zinc-400'}`}
             >
-              <Icon className="h-4 w-4" aria-hidden="true" />
+              <Icon className="h-5 w-5" aria-hidden="true" />
               <span data-no-translate="true">{label}</span>
             </button>
+            {tab === 'transactions' && <button type="button" onClick={onAdd} data-no-translate="true"
+              aria-label={preferences.language === 'en' ? 'Record a transaction' : 'Ghi giao dịch'}
+              className="flex min-h-12 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-indigo-400">
+              <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-950/30"><Plus className="h-6 w-6" aria-hidden="true"/></span>
+            </button>}</React.Fragment>
           ))}
         </nav>, document.body) : <div className={`lg:hidden grid ${isSimple ? 'grid-cols-3 text-xs' : 'grid-cols-4 text-[10px]'} gap-1 py-1.5 my-2 bg-[#121214] rounded-2xl border border-zinc-800 font-medium px-1.5`}>
           <button

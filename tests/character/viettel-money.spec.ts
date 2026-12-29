@@ -16,6 +16,7 @@ test('Viettel Money can be saved and used for receipts after reload without chan
   });
   await page.goto('/');
   await page.getByRole('button', { name: /^(Transactions|Giao dịch)$/ }).click();
+  await page.getByRole('button', { name: /^(Account balances|Số dư \d+ tài khoản)/ }).click();
   await page.getByRole('button', { name: /^(Manage accounts|Quản lý tài khoản)$/ }).click();
   const manager = page.locator('.max-w-3xl').filter({ has: page.getByRole('heading', { name: /^(Accounts & Balances|Tài Khoản & Số Dư)$/ }) });
   await manager.getByRole('button', { name: /^(Add Account|Thêm tài khoản)/ }).click();

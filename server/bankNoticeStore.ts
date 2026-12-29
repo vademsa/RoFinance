@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type pg from 'pg';
-import { identifiesOneEvent, maskNumbers, MAX_NOTICE_LENGTH, NOTICE_REFERENCE_PREFIX, parseBankNotice, type BankNoticeConnection, type PendingBankNotice } from '../shared/bankNotice';
+import { identifiesOneEvent, readNoticeAccount, maskNumbers, MAX_NOTICE_LENGTH, NOTICE_REFERENCE_PREFIX, parseBankNotice, type BankNoticeConnection, type PendingBankNotice } from '../shared/bankNotice';
 
 export const BANK_NOTICE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS bank_notice_connections (
@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS bank_notices (
  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','saved','dismissed')),
  received_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE bank_notices ADD COLUMN IF NOT EXISTS account_tail TEXT;
 CREATE INDEX IF NOT EXISTS bank_notices_owner_idx ON bank_notices(user_id, status, received_at DESC);
 `;
 
@@ -61,8 +62,11 @@ export class BankNoticeStore {
       (await db.query<{ user_id: string }>('SELECT user_id FROM bank_notice_connections WHERE key_id = $1', [keyId])).rows[0]?.user_id || null);
   }
 
-  async receive(userId: string, raw: string, bankCode: string | null, now = new Date()): Promise<Received> {
+  async receive(userId: string, raw: string, addressBank: string | null, now = new Date()): Promise<Received> {
     const text = raw.normalize('NFC').slice(0, MAX_NOTICE_LENGTH).trim();
+    // One address may be used for several banks, so what the alert says comes first.
+    const { bankCode: ownBank, accountTail } = readNoticeAccount(text);
+    const bankCode = ownBank || addressBank;
     const parsed = parseBankNotice(text, now);
     return this.transaction(userId, async (db) => {
       let status: Received = parsed.status === 'ok' ? 'saved' : parsed.status;
@@ -73,8 +77,8 @@ export class BankNoticeStore {
         const pending = await db.query<{ count: string }>("SELECT count(*) FROM bank_notices WHERE user_id = $1 AND status = 'pending'", [userId]);
         if (known.rows.length) status = 'duplicate';
         else if (Number(pending.rows[0].count) >= MAX_PENDING) status = 'full';
-        else await db.query(`INSERT INTO bank_notices (user_id, fingerprint, bank_code, direction, amount, occurred_on, description, received_at)
-          VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, [userId, fingerprint, bankCode, parsed.notice.direction, parsed.notice.amount, parsed.notice.date, parsed.notice.description, now]);
+        else await db.query(`INSERT INTO bank_notices (user_id, fingerprint, bank_code, direction, amount, occurred_on, description, received_at, account_tail)
+          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [userId, fingerprint, bankCode, parsed.notice.direction, parsed.notice.amount, parsed.notice.date, parsed.notice.description, now, accountTail]);
       }
       // Only text that could not be read is kept, masked, so the owner can see why.
       await db.query('UPDATE bank_notice_connections SET last_at = $2, last_status = $3, last_text = $4 WHERE user_id = $1',
@@ -90,10 +94,10 @@ export class BankNoticeStore {
       await db.query(`UPDATE bank_notices n SET status = 'saved', description = '' FROM user_data d
         WHERE n.user_id = $1 AND d.user_id = n.user_id AND n.status = 'pending' AND EXISTS (
           SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(d.data->'transactions') = 'array' THEN d.data->'transactions' ELSE '[]'::jsonb END) t
-          WHERE t->>'bankTransactionId' = $2 || n.id::text)`, [userId, NOTICE_REFERENCE_PREFIX]);
-      const result = await db.query<{ id: string; bank_code: string | null; direction: 'income' | 'expense'; amount: string; occurred_on: string; description: string; received_at: Date }>(
-        "SELECT id, bank_code, direction, amount, occurred_on, description, received_at FROM bank_notices WHERE user_id = $1 AND status = 'pending' ORDER BY received_at DESC, id", [userId]);
-      return result.rows.map((row) => ({ id: row.id, bankCode: row.bank_code, direction: row.direction, amount: Number(row.amount),
+          WHERE starts_with(t->>'bankTransactionId', $2) AND n.id::text = ANY(string_to_array(substr(t->>'bankTransactionId', length($2) + 1), '+')))`, [userId, NOTICE_REFERENCE_PREFIX]);
+      const result = await db.query<{ id: string; bank_code: string | null; direction: 'income' | 'expense'; amount: string; occurred_on: string; description: string; received_at: Date; account_tail: string | null }>(
+        "SELECT id, account_tail, bank_code, direction, amount, occurred_on, description, received_at FROM bank_notices WHERE user_id = $1 AND status = 'pending' ORDER BY received_at DESC, id", [userId]);
+      return result.rows.map((row) => ({ id: row.id, bankCode: row.bank_code, accountTail: row.account_tail, direction: row.direction, amount: Number(row.amount),
         date: row.occurred_on, description: row.description, receivedAt: row.received_at.toISOString() }));
     });
   }

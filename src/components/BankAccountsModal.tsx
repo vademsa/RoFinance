@@ -147,7 +147,7 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
           <section className="rounded-2xl border border-zinc-800 bg-[#121214] p-4">
             <button type="button" onClick={() => setIsAddFormOpen((value) => !value)} className="flex w-full cursor-pointer items-center justify-between gap-3 text-left">
               <div><div className="text-sm font-black text-white">Thêm tài khoản</div><div className="mt-1 text-xs text-zinc-400">Chọn ngân hàng rồi tự nhập số tài khoản, tên chủ tài khoản và số dư.</div></div>
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><Plus className="h-4 w-4" /></span>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white"><Plus className="h-4 w-4" /></span>
             </button>
             {isAddFormOpen && <div className="mt-4 grid gap-3 border-t border-zinc-800 pt-4 sm:grid-cols-2">
               <Field label="Ngân hàng"><BankSelect required value={selectedBankCode} onValueChange={setSelectedBankCode} className={inputClass} /></Field>
@@ -169,16 +169,16 @@ export const BankAccountsModal: React.FC<BankAccountsModalProps> = ({
                     <div className="text-sm font-black text-white">{account.bankName}</div>
                     <div data-no-translate="true" className="mt-1 truncate font-mono text-xs text-zinc-400">{account.accountNumber} · {account.accountHolder}</div>
                     <div className="mt-1 text-[10px] text-zinc-500">
-                      {account.balanceReconciled === false ? 'Cần xác nhận số dư thực, không lấy từ hạn mức hũ.' : `Sổ tài khoản độc lập · ${account.lastSynced}`}
+                      {account.balanceReconciled === false ? 'Cần xác nhận số dư thực, không lấy từ hạn mức hũ.' : ['Sổ tài khoản độc lập', account.lastSynced].filter(Boolean).join(' · ')}
                     </div>
                   </div>
-                  <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
+                  <div className="flex min-w-0 flex-wrap items-end gap-2 sm:justify-end">
                       <label className="min-w-0 flex-1 sm:w-44"><span className="mb-1 block text-[10px] font-semibold text-zinc-400">Số dư hiện tại</span>
                         <CurrencyInput required id={`manual-balance-${account.id}`} value={balanceInputs[account.id] ?? getBankAccountBalance(jars, account, transactions)} onValueChange={(value) => setBalanceInputs((current) => ({ ...current, [account.id]: value }))} min={0} hideAmount={isAmountsHidden} aria-label={`Số dư ${account.bankName}`} className="w-full rounded-xl border border-zinc-700 bg-[#1c1c20] px-3 py-2 text-right font-mono text-base font-bold text-white outline-none focus:border-indigo-500" />
                       </label>
-                      <button type="button" onClick={() => saveBalance(account)} disabled={savingId === account.id} aria-label={`Lưu số dư ${account.bankName}`} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50"><Save className="h-4 w-4" /></button>
-                      {account.isManuallyAdded && <button type="button" onClick={() => onDeleteBankAccount(account.id)} aria-label={`Xóa ${account.bankName}`} className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl border border-rose-500/20 text-rose-400 hover:bg-rose-500/10"><Trash2 className="h-4 w-4" /></button>}
-                    <button type="button" onClick={() => beginEdit(account)} aria-label={`Chỉnh sửa ${account.bankName} ${account.accountNumber}`} className="flex h-10 w-10 items-center justify-center rounded-xl border border-indigo-500/30 text-indigo-300 transition-colors hover:bg-indigo-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Pencil className="h-4 w-4" /></button>
+                      <button type="button" onClick={() => saveBalance(account)} disabled={savingId === account.id} aria-label={`Lưu số dư ${account.bankName}`} className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-50"><Save className="h-4 w-4" /></button>
+                      {account.isManuallyAdded && <button type="button" onClick={() => onDeleteBankAccount(account.id)} aria-label={`Xóa ${account.bankName}`} className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-rose-500/20 text-rose-400 hover:bg-rose-500/10"><Trash2 className="h-4 w-4" /></button>}
+                    <button type="button" onClick={() => beginEdit(account)} aria-label={`Chỉnh sửa ${account.bankName} ${account.accountNumber}`} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-indigo-500/30 text-indigo-300 transition-colors hover:bg-indigo-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"><Pencil className="h-4 w-4" /></button>
                   </div>
                   {editingAccountId === account.id && <form onSubmit={saveEdit} className="grid gap-3 border-t border-zinc-800 pt-3 sm:col-span-2 sm:grid-cols-2">
                     <p className="text-xs text-zinc-400 sm:col-span-2">{isDerivedFromJars

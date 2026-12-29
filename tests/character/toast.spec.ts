@@ -63,6 +63,7 @@ test('bank save errors remain inline instead of vanishing like successful feedba
   await page.goto('/');
   await page.getByRole('button', { name: light ? 'Giao dịch' : 'Transactions', exact: true }).click();
   const card = page.getByRole('article').filter({ hasText: '123456789' });
+  await page.getByRole('button', { name: /^(Account balances|Số dư \d+ tài khoản)/ }).click();
   await card.locator('input').fill('2000'); await card.getByRole('button').click();
   const error = page.getByRole('alert').filter({ hasText: 'Synthetic bank save error' });
   await expect(error).toBeVisible();

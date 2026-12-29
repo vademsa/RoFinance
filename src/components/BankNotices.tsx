@@ -5,7 +5,7 @@ import { BANK_OPTIONS, findBankByCode } from '../../shared/banks';
 import type { BankAccount, Jar, Transaction, TransactionCategory } from '../types';
 import { getTransactionCategories } from '../constants/categories';
 import { bankNoticeApi } from '../lib/bankNoticeApi';
-import { buildNoticeTransaction, noticeAccount, noticeWarning, suggestNoticeCategory } from '../utils/bankNotices';
+import { buildNoticeTransaction, buildTransferTransaction, findOwnTransfers, noticeAccount, noticeWarning, suggestNoticeCategory, type OwnTransfer } from '../utils/bankNotices';
 import { formatDateVI, formatVND } from '../utils/formatters';
 import { CategoryPicker } from './CategoryPicker';
 import { localizeText } from './TranslationLayer';
@@ -25,12 +25,27 @@ export function BankNoticeBanner({ count, language, onOpen }: { count: number; l
   </button>;
 }
 
+/** Records clear transfers between own accounts as soon as both alerts are in. */
+export function OwnTransferRecorder({ notices, accounts, transactions, onSave, onRecorded }: {
+  notices: PendingBankNotice[]; accounts: BankAccount[]; transactions: Transaction[]; onSave: (transaction: Transaction) => boolean; onRecorded: (transaction: Transaction) => void;
+}) {
+  const tried = useRef(new Set<string>());
+  useEffect(() => {
+    const next = findOwnTransfers(notices, accounts, transactions).find((item) => item.auto && !tried.current.has(item.sent.id));
+    if (!next) return;
+    tried.current.add(next.sent.id);
+    const transaction = buildTransferTransaction(next.sent, next.received, next.from!, next.to!, transactions);
+    if (onSave(transaction)) onRecorded(transaction);
+  });
+  return null;
+}
+
 export function Dialog({ title, closeLabel, onClose, children }: { title: string; closeLabel: string; onClose: () => void; children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null), close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    root.current?.focus();
+    root.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) close.current();
       if (event.key !== 'Tab') return;
@@ -44,8 +59,8 @@ export function Dialog({ title, closeLabel, onClose, children }: { title: string
     return () => { document.removeEventListener('keydown', onKey); if (previous?.isConnected) previous.focus(); };
   }, []);
   return <div data-no-translate="true" className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-3 sm:p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-    <div ref={root} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="my-auto w-full max-w-xl rounded-3xl border border-zinc-800 bg-[#18181b] p-5 text-zinc-100 outline-none sm:p-6">
-      <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-black text-white">{title}</h2>
+    <div ref={root} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="my-auto max-h-full w-full max-w-xl overflow-y-auto overscroll-contain rounded-3xl border border-zinc-800 bg-[#18181b] p-5 text-zinc-100 outline-none sm:p-6">
+      <div className="sticky -top-5 z-10 -mx-5 -mt-5 flex items-center justify-between gap-3 bg-[#18181b] px-5 py-3 sm:-top-6 sm:-mx-6 sm:-mt-6 sm:px-6 sm:pt-5"><h2 className="text-xl font-black text-white">{title}</h2>
         <button type="button" aria-label={closeLabel} onClick={onClose} className={focus + 'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-800'}><X size={20}/></button></div>
       {children}
     </div>
@@ -58,12 +73,46 @@ export function BankNoticeReview({ notices, transactions, jarsForDate, accounts,
   onAddCategory: (category: TransactionCategory) => void; onUpdateCategory: (category: TransactionCategory) => void; onClose: () => void; onSetup: () => void;
 }) {
   const t = (vi: string, en: string) => language === 'en' ? en : vi;
+  const [separate, setSeparate] = useState<string[]>([]);
+  const transfers = findOwnTransfers(notices, accounts, transactions).filter((item) => !separate.includes(item.sent.id));
+  const paired = new Set(transfers.flatMap((item) => [item.sent.id, item.received.id]));
   return <Dialog title={t('Chờ xác nhận', 'To confirm')} closeLabel={t('Đóng', 'Close')} onClose={onClose}>
     <p className="mt-1 text-sm leading-relaxed text-zinc-400">{t('Đọc từ thông báo ngân hàng. Chỉ khoản bạn lưu mới được tính.', 'Read from bank alerts. Only entries you save are counted.')}</p>
     {notices.length === 0 ? <p className="py-10 text-center text-sm text-zinc-400">{t('Đã duyệt hết.', 'All done.')}</p>
-      : <ul className="mt-4 space-y-3">{notices.map((notice) => <NoticeCard key={notice.id} {...{ notice, notices, transactions, jarsForDate, accounts, customCategories, hidden, language, onSave, onDismiss, onAddCategory, onUpdateCategory }}/>)}</ul>}
+      : <ul className="mt-4 space-y-3">{transfers.map((item) => <TransferCard key={item.sent.id} item={item} {...{ transactions, accounts, hidden, language, onSave, onDismiss }} onSeparate={() => setSeparate((current) => [...current, item.sent.id])}/>)}
+        {notices.filter((notice) => !paired.has(notice.id)).map((notice) => <NoticeCard key={notice.id} {...{ notice, notices, transactions, jarsForDate, accounts, customCategories, hidden, language, onSave, onDismiss, onAddCategory, onUpdateCategory }}/>)}</ul>}
     <button type="button" onClick={onSetup} className={focus + 'mt-4 min-h-11 text-sm font-bold text-indigo-300'}>{t('Cài đặt kết nối', 'Connection settings')}</button>
   </Dialog>;
+}
+
+function TransferCard({ item, transactions, accounts, hidden, language, onSave, onDismiss, onSeparate }: {
+  item: OwnTransfer; transactions: Transaction[]; accounts: BankAccount[]; hidden: boolean; language: Language;
+  onSave: (transaction: Transaction) => boolean; onDismiss: (id: string) => Promise<void>; onSeparate: () => void;
+}) {
+  const t = (vi: string, en: string) => language === 'en' ? en : vi;
+  const [fromId, setFromId] = useState(item.from?.id || ''), [toId, setToId] = useState(item.to?.id || '');
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const save = () => {
+    const from = accounts.find((account) => account.id === fromId), to = accounts.find((account) => account.id === toId);
+    if (!from || !to || from === to) { setError(t('Chọn hai tài khoản khác nhau.', 'Choose two different accounts.')); return; }
+    if (!onSave(buildTransferTransaction(item.sent, item.received, from, to, transactions))) setError(t('Không lưu được khoản này. Hãy thử lại.', 'This entry could not be saved. Try again.'));
+  };
+  const dismiss = async () => {
+    setBusy(true); setError('');
+    try { await onDismiss(item.sent.id); await onDismiss(item.received.id); } catch { setError(t('Chưa bỏ qua được. Kiểm tra mạng rồi thử lại.', 'Could not skip it. Check your connection and retry.')); setBusy(false); }
+  };
+  return <li className="rounded-2xl border border-sky-500/40 bg-[#121214] p-4" data-own-transfer={item.sent.id}>
+    <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-bold text-white">{t('Chuyển khoản nội bộ', 'Transfer between my accounts')}</p>
+      <p className="mt-1 text-xs text-zinc-400">{formatDateVI(item.sent.date)} · {t('Không tính vào thu hay chi', 'Not counted as income or spending')}</p></div>
+      <strong className="shrink-0 text-base font-black tabular-nums text-sky-300">{formatVND(item.sent.amount, hidden)}</strong></div>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">{([[t('Từ tài khoản', 'From'), fromId, setFromId], [t('Đến tài khoản', 'To'), toId, setToId]] as const).map(([label, value, change]) =>
+      <label key={label} className="min-w-0 text-xs font-bold text-zinc-400">{label}<select value={value} onChange={(event) => { change(event.target.value); setError(''); }} className="mt-1 min-h-11 w-full rounded-xl border border-zinc-700 bg-[#121214] px-3 text-sm text-zinc-200">
+        <option value="">{t('Chọn tài khoản', 'Choose an account')}</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.bankName} · {account.accountNumber.slice(-4)}</option>)}</select></label>)}</div>
+    {error && <p role="alert" className="mt-2 text-xs font-semibold text-rose-400">{error}</p>}
+    <div className="mt-3 flex gap-2"><button type="button" disabled={busy} onClick={save} className={primary + ' flex-1'}>{t('Lưu', 'Save')}</button>
+      <button type="button" disabled={busy} onClick={() => void dismiss()} className={quiet}>{t('Bỏ qua', 'Skip')}</button></div>
+    <button type="button" disabled={busy} onClick={onSeparate} className={focus + 'mt-1 min-h-11 text-sm font-bold text-indigo-300'}>{t('Đây là hai khoản riêng', 'These are two separate entries')}</button>
+  </li>;
 }
 
 function NoticeCard({ notice, notices, transactions, jarsForDate, accounts, customCategories, hidden, language, onSave, onDismiss, onAddCategory, onUpdateCategory }:
@@ -71,12 +120,12 @@ function NoticeCard({ notice, notices, transactions, jarsForDate, accounts, cust
   const t = (vi: string, en: string) => language === 'en' ? en : vi;
   const isIncome = notice.direction === 'income';
   const categories = useMemo(() => getTransactionCategories(notice.direction, undefined, customCategories), [notice.direction, customCategories]);
-  const suggestion = useMemo(() => suggestNoticeCategory(notice, transactions, categories), [notice, transactions, categories]);
+  const suggestion = useMemo(() => suggestNoticeCategory(notice, transactions, categories, accounts), [notice, transactions, categories, accounts]);
   const [chosen, setChosen] = useState<TransactionCategory | null>(null);
   const [accountId, setAccountId] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const category = chosen || suggestion;
+  const category = chosen || suggestion?.category;
   const account = accounts.find((item) => item.id === accountId) || noticeAccount(notice, accounts);
   const transaction = category && buildNoticeTransaction({ notice, category, account, transactions, eligibleJars: jarsForDate(notice.date), accounts });
   const jar = transaction?.jarId ? jarsForDate(notice.date).find((item) => item.id === transaction.jarId) : undefined;
@@ -104,6 +153,8 @@ function NoticeCard({ notice, notices, transactions, jarsForDate, accounts, cust
       {accounts.map((item) => <option key={item.id} value={item.id}>{item.bankName} · {item.accountNumber.slice(-4)}</option>)}</select>}
     <div className="mt-3"><CategoryPicker key={category?.id || 'none'} categories={categories} customCategories={customCategories} value={category?.name || t('Chọn danh mục', 'Choose a category')} valueId={category?.id} valueIcon={category?.icon || 'tag'}
       type={notice.direction} onChange={(next) => { setChosen(next); setError(''); }} onAddCategory={onAddCategory} onUpdateCategory={onUpdateCategory}/></div>
+    {!chosen && suggestion && <p className={'mt-1.5 text-xs ' + (suggestion.sure ? 'text-zinc-400' : 'text-amber-400')}>{suggestion.sure
+      ? t('App tự chọn theo thói quen của bạn.', 'Chosen from your habits.') : t('App đoán, chưa chắc. Xem lại trước khi lưu.', 'A guess. Check it before saving.')}</p>}
     {error && <p role="alert" className="mt-2 text-xs font-semibold text-rose-400">{error}</p>}
     <div className="mt-3 flex gap-2"><button type="button" disabled={busy} onClick={save} className={primary + ' flex-1'}>{t('Lưu', 'Save')}</button>
       <button type="button" disabled={busy} onClick={() => void dismiss()} className={quiet}>{t('Bỏ qua', 'Skip')}</button></div>
@@ -130,11 +181,11 @@ export function BankNoticeSetup({ accounts, language, onClose, onReceived }: { a
   const lastText = last && { saved: t('Đọc được, đã vào mục Chờ xác nhận.', 'Read and added for review.'), duplicate: t('Trùng thông báo đã nhận trước đó.', 'Same alert as one already received.'),
     secret: t('Có mã xác thực nên đã bỏ, không lưu lại.', 'Contained a one-time code, so it was discarded.'), unreadable: t('Đã nhận nhưng chưa đọc được số tiền.', 'Received, but no amount could be read.'), full: t('Mục Chờ xác nhận đã đầy.', 'The review list is full.') }[last.status];
   const steps = [
-    t('Trong app ngân hàng, bật thông báo biến động số dư. Trên iPhone, bật thông báo cho app đó.', 'Turn on balance alerts in the bank app, and allow its notifications on the iPhone.'),
-    t('Mở app Phím tắt → Tự động hóa → dấu +, chọn loại Thông báo, rồi chọn app ngân hàng.', 'Open Shortcuts → Automation → +, choose Notification, then choose the bank app.'),
-    t('Chọn Chạy ngay và tắt “Thông báo khi chạy”.', 'Choose Run Immediately and turn off “Notify When Run”.'),
+    t('Trong app ngân hàng, bật thông báo biến động số dư. Trên iPhone, vào Cài đặt → Thông báo → app ngân hàng, chọn Hiển thị bản xem trước: Luôn luôn.', 'Turn on balance alerts in the bank app. In iPhone Settings → Notifications → the bank app, set Show Previews to Always.'),
+    t('Mở app Phím tắt, bấm +, chọn Tự động hóa → Thông báo, rồi chọn app ngân hàng. Đừng chọn loại Ứng dụng, vì loại đó chỉ chạy khi mở hoặc đóng app.', 'Open Shortcuts, tap +, choose Automation → Notification, then choose the bank app. Do not choose App: it only runs when the app opens or closes.'),
     t('Thêm tác vụ “Lấy nội dung của URL” và dán đường dẫn ở trên.', 'Add the “Get Contents of URL” action and paste the address above.'),
-    t('Mở rộng tác vụ: Phương thức chọn POST, Nội dung yêu cầu chọn JSON. Thêm trường Văn bản, khóa là text, giá trị là nội dung thông báo (Đầu vào phím tắt).', 'Expand it: set Method to POST and Request Body to JSON. Add a Text field with key text and the notification content (Shortcut Input) as its value.'),
+    t('Bấm Hiển thị thêm: chọn POST, rồi Yêu cầu nội dung chọn JSON.', 'Tap Show More: choose POST, then set Request Body to JSON.'),
+    t('Thêm trường Văn bản, khóa là text. Ở ô giá trị, chèn biến Thông báo, chạm vào biến đó và chọn Nội dung.', 'Add a Text field with key text. As its value insert the Notification variable, tap it and choose Body.'),
   ];
   return <Dialog title={t('Tự ghi từ thông báo ngân hàng', 'Record from bank alerts')} closeLabel={t('Đóng', 'Close')} onClose={onClose}>
     <p className="mt-1 text-sm leading-relaxed text-zinc-400">{t('iPhone cần iOS 27 trở lên. App không cần mật khẩu ngân hàng và không cần mở sẵn.', 'Requires iOS 27 or later. No bank password is needed and the app does not have to be open.')}</p>

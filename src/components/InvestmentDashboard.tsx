@@ -108,7 +108,7 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
                 </span>
               </button>
             </div>
-            <p className="mt-1 text-xs text-zinc-400">
+            <p className="mt-1 hidden text-xs text-zinc-400 sm:block">
               Quản lý tài sản số và các khoản gửi quỹ an toàn sinh lãi trong cùng một nơi
             </p>
           </div>

@@ -51,7 +51,7 @@ import {
   getBankOpeningBalance,
   syncBankAccountsWithJars,
 } from './utils/bankAccounts';
-import { isBankOnlyIncome, isBankOnlyTransaction } from '../shared/transactions';
+import { isBankOnlyIncome, isBankOnlyTransaction, isBankTransfer } from '../shared/transactions';
 import { syncBankTransactionSummaries } from './utils/bankIncome';
 import { createCryptoPurchaseTransaction } from './utils/cryptoPortfolio';
 import { allocateSalary, type SalaryReceiptInput } from './utils/salaryAllocation';
@@ -86,8 +86,8 @@ import { createAccountBooks, type BooksState } from './lib/accountBooks';
 import { browserShelf, createDeviceCopy } from './lib/deviceCopy';
 import { storageApi } from './lib/storageApi';
 import { StorageBanner, StorageSettings } from './components/StorageSettings';
-import { noticeReference } from './utils/bankNotices';
-import { BankNoticeBanner, BankNoticeReview, BankNoticeSetup } from './components/BankNotices';
+import { noticeIds } from '../shared/bankNotice';
+import { BankNoticeBanner, BankNoticeReview, BankNoticeSetup, OwnTransferRecorder } from './components/BankNotices';
 import { SimpleOverview } from './components/SimpleOverview';
 import { WelcomeSetup } from './components/WelcomeSetup';
 import { createJarPlanSnapshot, getJarConfigurationSignature, restoreMissingJarPercentages, switchJarPlan } from './utils/jarPlans';
@@ -292,6 +292,7 @@ function FinanceApp() {
   }, []);
   const [isStorageOpen, setIsStorageOpen] = useNavigationState('overlay.storage', false);
   const [bankNoticeView, setBankNoticeView] = useNavigationState<'review' | 'setup' | null>('overlay.bankNotices', null);
+  const [recordedTransfer, setRecordedTransfer] = useState<Transaction | null>(null);
   const bankNotices = useBankNotices(user && loadedUserId === user.id ? user.id : null);
   const [isDebtModalOpen, setIsDebtModalOpen] = useNavigationState('overlay.debts', false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useNavigationState('overlay.profile', false);
@@ -1135,6 +1136,12 @@ function FinanceApp() {
         if (!transaction.jarId) return '';
         return (isCurrent(transaction) ? activeJarIds : historicalIds(transaction)).has(transaction.jarId) ? '' : 'Hũ chưa có dữ liệu cho ngày giải ngân; hãy đối soát chu kỳ trước.';
       }
+      if (isBankTransfer(transaction)) {
+        const known = (id?: string) => bankAccounts.some((account) => account.id === id);
+        return parseLocalDate(transaction.date) && transaction.bankAccountId !== transaction.transferToBankAccountId && known(transaction.bankAccountId)
+          && known(transaction.transferToBankAccountId) && Number.isFinite(transaction.amount) && transaction.amount > 0 && !transaction.transferToJarId && !transaction.allocations?.length
+          ? '' : 'Chuyển khoản nội bộ phải dùng hai tài khoản đã lưu khác nhau.';
+      }
       if (transaction.bankAccountId !== undefined) {
         if (transaction.type === 'transfer' || !parseLocalDate(transaction.date) ||
           !bankAccounts.some((account) => account.id === transaction.bankAccountId) ||
@@ -1169,6 +1176,7 @@ function FinanceApp() {
       if (transaction.loanId) return !transaction.jarId || (isCurrent(transaction) ? activeJarIds : historicalIds(transaction)).has(transaction.jarId);
       if (isBankOnlyTransaction(transaction)) return bankAccounts.some((account) => account.id === transaction.bankAccountId)
         && (isCurrent(transaction) || isHistorical(transaction));
+      if (isBankTransfer(transaction)) return true;
       if (archivedJars.some((jar) => (
         jar.id === transaction.jarId ||
         jar.id === transaction.transferToJarId ||
@@ -1218,7 +1226,7 @@ function FinanceApp() {
     let nextSummaries = monthlySummaries;
     const historicalChanges = new Map<string, HistoricalCycleChange>();
     const recordHistoricalChange = (item: Transaction | null, sign: 1 | -1) => {
-      if (!item || !isHistorical(item) || isBankOnlyTransaction(item) || (item.loanId && !item.jarId)) return;
+      if (!item || !isHistorical(item) || isBankOnlyTransaction(item) || isBankTransfer(item) || (item.loanId && !item.jarId)) return;
       const date = parseLocalDate(item.date)!;
       const key = toLocalDateKey(getFinancialCycleStart(date, preferences.monthlyResetDay));
       const entry = historicalChanges.get(key) || { jarIds: new Set<string>(),
@@ -1596,8 +1604,8 @@ function FinanceApp() {
   const editFromOverview = (transaction: Transaction) => { if (transaction.loanId) { setTransactionSection('loans'); selectTab('transactions'); return; } if (transaction.salaryCycleStart) { if (transaction.salaryCycleStart !== activeCycleStart) { setDataError('Lương thuộc chu kỳ cũ được giữ nguyên; không thể sửa bằng phân bổ chu kỳ hiện tại.'); return; } setIsIncomeModalOpen(true); return; } setSelectedTransactionJarId(transaction.jarId); setInitialTransactionDate(transaction.date); setEditingTransaction(transaction); setIsTransactionModalOpen(true); };
 
   // Saved entries disappear at once; the server confirms them from the saved data.
-  const recordedReferences = new Set(transactions.map((item) => item.bankTransactionId));
-  const waitingNotices = bankNotices.notices.filter((notice) => !recordedReferences.has(noticeReference(notice.id)));
+  const recordedNotices = new Set(transactions.flatMap((item) => noticeIds(item.bankTransactionId)));
+  const waitingNotices = bankNotices.notices.filter((notice) => !recordedNotices.has(notice.id));
   const jarsForDate = (date: string) => {
     if (date >= toLocalDateKey(getFinancialCycleStart(new Date(), preferences.monthlyResetDay))) return jars;
     const ids = getBackdatableJarIds(getHistoricalSummaryForDate(monthlySummaries, date, preferences.monthlyResetDay));
@@ -1639,10 +1647,15 @@ function FinanceApp() {
         onToggleHideAmounts={() => setIsAmountsHidden(value => !value)}
         onOpenBankNotices={() => setBankNoticeView('setup')}
         onOpenStorage={() => setIsStorageOpen(true)}
+        onAdd={isNativeApp ? () => addFromOverview(toLocalDateKey(new Date()), 'expense') : undefined}
+        onOpenAI={isNativeApp && !isSimple ? openAIAdvisor : undefined}
+        aiButtonRef={isNativeApp ? aiLauncherRef : undefined}
       />
 
       {/* Main Container */}
       <main ref={mobileContentRef} className={`${isNativeApp ? 'mobile-app-content ' : ''}${isRefreshingData ? 'pointer-events-none ' : ''}relative mx-auto w-full max-w-7xl flex-1 px-2 pb-20 pt-3 sm:px-6 sm:pb-24 sm:pt-6 lg:px-8`}>
+        {!isRefreshingData && <OwnTransferRecorder notices={waitingNotices} accounts={bankAccounts} transactions={transactions} onSave={(transaction) => commitTransactionChange(null, transaction)} onRecorded={setRecordedTransfer}/>}
+        {recordedTransfer && <Toast noTranslate eventKey={recordedTransfer.id} onDismiss={() => setRecordedTransfer(null)}>{preferences.language === 'en' ? 'Transfer between your accounts recorded: ' : 'Đã ghi chuyển khoản nội bộ: '}{formatVND(recordedTransfer.amount, isAmountsHidden)} · {[recordedTransfer.bankAccountId, recordedTransfer.transferToBankAccountId].map((id) => bankAccounts.find((account) => account.id === id)?.bankName).join(' → ')}</Toast>}
         {!isSimple && dailyRewardNotice && <Toast noTranslate onDismiss={() => setDailyRewardNotice(false)} closeLabel={preferences.language === 'en' ? 'Dismiss reward notification' : 'Đóng thông báo điểm thưởng'}>{preferences.language === 'en' ? '+20 draw points for logging an expense today!' : '+20 điểm quay thưởng vì đã ghi chi tiêu hôm nay!'}</Toast>}
         {rolloverNotice && (
           <Toast eventKey={rolloverNotice} onDismiss={() => setRolloverNotice(null)} closeLabel="Đóng thông báo reset">
@@ -1803,7 +1816,7 @@ function FinanceApp() {
 
         {activeTab === 'analytics' && (
           <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">Đang tải thống kê...</p>}>
-          {user && !isSimple && <div className="character-feature mb-4 flex justify-end" data-no-translate="true">
+          {user && !isSimple && <div data-ui="leaderboard-jump" className="character-feature mb-4 flex justify-end" data-no-translate="true">
             <button type="button" className="character-button" aria-controls="character-leaderboard-title" onClick={() => {
               const heading = document.getElementById('character-leaderboard-title');
               heading?.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -1843,17 +1856,17 @@ function FinanceApp() {
         onRefresh={refreshAccountData}
       />}
 
-      {isSimple && (activeTab !== 'jars' || isJarManagementOpen) && <button type="button" onClick={() => addFromOverview(toLocalDateKey(new Date()), 'expense')}
+      {!isNativeApp && isSimple && (activeTab !== 'jars' || isJarManagementOpen) && <button type="button" onClick={() => addFromOverview(toLocalDateKey(new Date()), 'expense')}
         aria-label={preferences.language === 'en' ? 'Record an expense' : 'Ghi một khoản chi'}
-        className={`${isNativeApp ? 'mobile-ai-launcher ' : ''}fixed bottom-4 right-4 z-40 inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-indigo-600 text-white shadow-xl transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 sm:bottom-6 sm:right-6`}><Plus className="h-7 w-7" aria-hidden="true"/></button>}
-      {!isSimple && !isAIAdvisorOpen && <button
+        className={`fixed bottom-4 right-4 z-40 inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-indigo-600 text-white shadow-xl transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 sm:bottom-6 sm:right-6`}><Plus className="h-7 w-7" aria-hidden="true"/></button>}
+      {!isNativeApp && !isSimple && !isAIAdvisorOpen && <button
         ref={aiLauncherRef}
         type="button"
         onClick={openAIAdvisor}
         aria-label={preferences.language === 'en' ? 'Open AI financial assistant' : 'Mở trợ lý tài chính AI'}
         aria-controls="ai-advisor-popup"
         aria-expanded={false}
-        className={`${isNativeApp ? 'mobile-ai-launcher ' : ''}fixed bottom-4 right-4 z-40 inline-flex h-12 cursor-pointer items-center gap-2 rounded-full border border-indigo-400/40 bg-indigo-600 px-4 text-xs font-black text-white shadow-xl shadow-indigo-950/40 transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090b] sm:bottom-6 sm:right-6`}
+        className={`fixed bottom-4 right-4 z-40 inline-flex h-12 cursor-pointer items-center gap-2 rounded-full border border-indigo-400/40 bg-indigo-600 px-4 text-xs font-black text-white shadow-xl shadow-indigo-950/40 transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090b] sm:bottom-6 sm:right-6`}
       >
         <Sparkles className="h-4 w-4" aria-hidden="true" />
         <span>{preferences.language === 'en' ? 'AI assistant' : 'Trợ lý AI'}</span>

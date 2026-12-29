@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:cr
 import { isDeepStrictEqual } from 'node:util';
 import type { Pool, PoolClient } from 'pg';
 import { needsOwnerAction, type StorageStatus } from '../shared/financeStorage';
-import { NOTICE_REFERENCE_PREFIX } from '../shared/bankNotice';
+import { noticeIds } from '../shared/bankNotice';
 import { validateAndNormalizeUserData } from './dataValidation';
 import { SheetError, type GoogleGrant, type GoogleSheets } from './googleSheets';
 
@@ -109,8 +109,7 @@ export class FinanceStorage implements FinanceBooks {
 
   /** The books are no longer in this database, so saved alerts are closed when they are written. */
   private async markRecorded(db: Database, owner: string, data: Finance) {
-    const ids = (Array.isArray(data.transactions) ? data.transactions : []).map((item) => String(item?.bankTransactionId || ''))
-      .filter((reference) => reference.startsWith(NOTICE_REFERENCE_PREFIX)).map((reference) => reference.slice(NOTICE_REFERENCE_PREFIX.length));
+    const ids = (Array.isArray(data.transactions) ? data.transactions : []).flatMap((item) => noticeIds(item?.bankTransactionId));
     if (ids.length) await db.query("UPDATE bank_notices SET status='saved',description='' WHERE user_id=$1 AND status='pending' AND id::text=ANY($2::text[])", [owner, ids]);
   }
 
