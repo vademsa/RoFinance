@@ -14,6 +14,7 @@ import {
   ReceiptText,
   Smile,
   House,
+  Layers,
   Eye,
   EyeOff,
   Plus,
@@ -41,6 +42,8 @@ interface NavbarProps {
   onOpenStorage?: () => void;
   /** Phone app only: these replace the buttons that would float over the page. */
   onAdd?: () => void;
+  onManageJars?: () => void;
+  isManagingJars?: boolean;
   onOpenAI?: () => void;
   aiButtonRef?: React.Ref<HTMLButtonElement>;
 }
@@ -57,6 +60,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenBankNotices,
   onOpenStorage,
   onAdd,
+  onManageJars,
+  isManagingJars = false,
   onOpenAI,
   aiButtonRef,
 }) => {
@@ -211,18 +216,21 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
         </div>
 
-        {isNativeApp ? createPortal(<nav aria-label="Điều hướng chính" className={`mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 grid ${isSimple ? 'grid-cols-4' : 'grid-cols-5'} gap-1 border-t border-zinc-800 bg-[#121214]/95 px-2 pt-2 text-[11px] font-semibold shadow-2xl backdrop-blur-lg`}>
+        {isNativeApp ? createPortal(<nav aria-label="Điều hướng chính" className={`mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 gap-1 border-t border-zinc-800 bg-[#121214]/95 px-2 pt-2 text-[11px] font-semibold shadow-2xl backdrop-blur-lg`}>
           {([
             ['jars', House, preferences.language === 'en' ? 'Overview' : 'Tổng quan'],
             ['transactions', ReceiptText, preferences.language === 'en' ? 'Transactions' : 'Giao dịch'],
-            ['crypto', Coins, preferences.language === 'en' ? 'Investments' : 'Đầu tư'],
+            // Five places in both modes keep the add button in the exact middle.
+            isSimple ? ['manage', Layers, preferences.language === 'en' ? 'Jars' : 'Hũ'] as const
+              : ['crypto', Coins, preferences.language === 'en' ? 'Investments' : 'Đầu tư'] as const,
             ['analytics', PieChart, preferences.language === 'en' ? 'Analytics' : 'Thống kê'],
-          ] as const).filter(([tab]) => !isSimple || tab !== 'crypto').map(([tab, Icon, label]) => (
-            <React.Fragment key={tab}><button
+          ] as const).map(([tab, Icon, label]) => {
+            const active = tab === 'manage' ? activeTab === 'jars' && isManagingJars : activeTab === tab && !(isSimple && tab === 'jars' && isManagingJars);
+            return <React.Fragment key={tab}><button
               type="button"
-              onClick={() => setActiveTab(tab)}
-              aria-current={activeTab === tab ? 'page' : undefined}
-              className={`flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 whitespace-nowrap rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-indigo-400 ${activeTab === tab ? 'font-extrabold text-indigo-300' : 'text-zinc-400'}`}
+              onClick={() => tab === 'manage' ? onManageJars?.() : setActiveTab(tab)}
+              aria-current={active ? 'page' : undefined}
+              className={`flex min-h-12 cursor-pointer flex-col items-center justify-center gap-1 whitespace-nowrap rounded-xl transition-colors focus-visible:outline-2 focus-visible:outline-indigo-400 ${active ? 'font-extrabold text-indigo-300' : 'text-zinc-400'}`}
             >
               <Icon className="h-5 w-5" aria-hidden="true" />
               <span data-no-translate="true">{label}</span>
@@ -231,8 +239,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               aria-label={preferences.language === 'en' ? 'Record a transaction' : 'Ghi giao dịch'}
               className="flex min-h-12 cursor-pointer items-center justify-center focus-visible:outline-2 focus-visible:outline-indigo-400">
               <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-950/30"><Plus className="h-6 w-6" aria-hidden="true"/></span>
-            </button>}</React.Fragment>
-          ))}
+            </button>}</React.Fragment>;
+          })}
         </nav>, document.body) : <div className={`lg:hidden grid ${isSimple ? 'grid-cols-3 text-xs' : 'grid-cols-4 text-[10px]'} gap-1 py-1.5 my-2 bg-[#121214] rounded-2xl border border-zinc-800 font-medium px-1.5`}>
           <button
             onClick={() => setActiveTab('jars')}

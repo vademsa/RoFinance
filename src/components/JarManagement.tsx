@@ -170,14 +170,14 @@ export const JarManagement: React.FC<JarManagementProps> = ({
             </button>
             <button
               onClick={onOpenIncomeModal}
-              className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex min-h-11 items-center justify-center space-x-1.5"
+              className="whitespace-nowrap px-2 sm:px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-emerald-600/20 transition-all flex min-h-11 items-center justify-center space-x-1.5"
             >
               <Wallet className="w-4 h-4" />
               <span>Cập Nhật Thu Nhập</span>
             </button>
             <button
               onClick={() => onOpenTransactionModal()}
-              className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-indigo-600/20 transition-all flex min-h-11 items-center justify-center space-x-1.5"
+              className="whitespace-nowrap px-2 sm:px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold rounded-2xl shadow-lg shadow-indigo-600/20 transition-all flex min-h-11 items-center justify-center space-x-1.5"
             >
               <Plus className="w-4 h-4" />
               <span>Ghi Nhận Chi Tiêu</span>

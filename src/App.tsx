@@ -14,6 +14,7 @@ import {
 } from './constants/defaultData';
 import { Navbar } from './components/Navbar';
 import { JarManagement } from './components/JarManagement';
+import { LoadingScreen, LoadingSection } from './components/LoadingScreen';
 import { JarCycleView } from './components/JarCycleView';
 import { TransactionList } from './components/TransactionList';
 import { IncomeAllocatorModal } from './components/IncomeAllocatorModal';
@@ -255,6 +256,15 @@ function FinanceApp() {
     if (tab === 'jars') { setIsJarManagementOpen(false); setFocusedJarId(undefined); }
     if (isNativeApp && tab === activeTab) mobileContentRef.current?.scrollTo(0, 0);
     setActiveTab(tab);
+  };
+
+  const openJarManagement = () => {
+    setQuickLoanDate(null);
+    setCategoryFocus(null);
+    setFocusedJarId(undefined);
+    if (activeTab === 'jars' && isJarManagementOpen) mobileContentRef.current?.scrollTo(0, 0);
+    setActiveTab('jars');
+    setIsJarManagementOpen(true);
   };
 
   // Simple mode has no route to these pages, including through browser history.
@@ -880,7 +890,7 @@ function FinanceApp() {
         </>
       );
     }
-    return <div className="min-h-screen bg-[#09090b] text-zinc-300 flex items-center justify-center">Đang kiểm tra phiên đăng nhập...</div>;
+    return <LoadingScreen>Đang kiểm tra phiên đăng nhập...</LoadingScreen>;
   }
 
   if (legalPage) {
@@ -920,7 +930,7 @@ function FinanceApp() {
   }
 
   if (isDataLoading) {
-    return <div className="min-h-screen bg-[#09090b] text-zinc-300 flex items-center justify-center">Đang tải dữ liệu tài khoản...</div>;
+    return <LoadingScreen>Đang tải dữ liệu tài khoản...</LoadingScreen>;
   }
 
   const storageSettings = isStorageOpen && <StorageSettings key={user.id} language={preferences.language} native={isNativeApp} result={storageResult} conflict={booksState.conflict}
@@ -1648,6 +1658,8 @@ function FinanceApp() {
         onOpenBankNotices={() => setBankNoticeView('setup')}
         onOpenStorage={() => setIsStorageOpen(true)}
         onAdd={isNativeApp ? () => addFromOverview(toLocalDateKey(new Date()), 'expense') : undefined}
+        onManageJars={openJarManagement}
+        isManagingJars={isJarManagementOpen}
         onOpenAI={isNativeApp && !isSimple ? openAIAdvisor : undefined}
         aiButtonRef={isNativeApp ? aiLauncherRef : undefined}
       />
@@ -1701,11 +1713,11 @@ function FinanceApp() {
 
         {(activeTab === 'transactions' || activeTab === 'jars' && !isJarManagementOpen) && <BankNoticeBanner count={waitingNotices.length} language={preferences.language} onOpen={() => setBankNoticeView('review')}/>}
         {/* Tab Contents */}
-        {activeTab === 'character' && <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">{preferences.language === 'en' ? 'Opening character profile…' : 'Đang mở hồ sơ nhân vật…'}</p>}>
+        {activeTab === 'character' && <Suspense fallback={<LoadingSection>{preferences.language === 'en' ? 'Opening character profile…' : 'Đang mở hồ sơ nhân vật…'}</LoadingSection>}>
           <CharacterProfile controller={characterController} finance={characterFinance} language={preferences.language}
             onBack={() => selectTab('jars')} onAccount={() => setIsAuthModalOpen(true)}/>
         </Suspense>}
-        {activeTab === 'jars' && !isJarManagementOpen && <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">{preferences.language === 'en' ? 'Loading overview…' : 'Đang tải tổng quan…'}</p>}>
+        {activeTab === 'jars' && !isJarManagementOpen && <Suspense fallback={<LoadingSection>{preferences.language === 'en' ? 'Loading overview…' : 'Đang tải tổng quan…'}</LoadingSection>}>
           {isSimple ? <SimpleOverview jars={jars} transactions={transactions} bankAccounts={bankAccounts} customCategories={customCategories}
             resetDay={preferences.monthlyResetDay} isAmountsHidden={isAmountsHidden} onAddTransaction={addFromOverview} onEditTransaction={editFromOverview}
             onManageJars={jarId => { setFocusedJarId(jarId); setIsJarManagementOpen(true); }} onManageAccounts={() => setIsBankAccountsModalOpen(true)}
@@ -1727,7 +1739,7 @@ function FinanceApp() {
           {quickLoanDate !== null && <LendingPanel loans={loans} transactions={transactions} jars={jars} bankAccounts={bankAccounts} hidden={isAmountsHidden} onChange={handleChangeLoan} quickEntryDate={quickLoanDate} onQuickEntryClose={() => setQuickLoanDate(null)}/>}
         </Suspense>}
         {activeTab === 'jars' && isJarManagementOpen && (
-          <><div data-no-translate="true" className="mb-4 flex items-center justify-between gap-3"><h1 className="text-lg font-black text-white">{preferences.language === 'en' ? 'Manage financial jars' : 'Quản lý hũ tài chính'}</h1><button type="button" onClick={() => { if (navigation?.back()) navigation.set('dashboard.period', viewedPeriodId); /* Keep the cycle chosen here. */ else { setIsJarManagementOpen(false); setFocusedJarId(undefined); } }} className="min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{preferences.language === 'en' ? 'Back to overview' : 'Về tổng quan'}</button></div>
+          <><div data-no-translate="true" className="mb-4 flex items-center justify-between gap-3"><h1 className="text-lg font-black text-white">{preferences.language === 'en' ? 'Manage financial jars' : 'Quản lý hũ tài chính'}</h1><button type="button" onClick={() => { if (isNativeApp) selectTab('jars'); /* The bottom bar can lead here from any tab. */ else if (navigation?.back()) navigation.set('dashboard.period', viewedPeriodId); /* Keep the cycle chosen here. */ else { setIsJarManagementOpen(false); setFocusedJarId(undefined); } }} className="min-h-11 cursor-pointer rounded-xl border border-zinc-700 px-3 py-2 text-xs font-bold text-zinc-200 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">{preferences.language === 'en' ? 'Back to overview' : 'Về tổng quan'}</button></div>
           {!isSimple && <CharacterCompanion profile={characterController.profile} finance={characterFinance} language={preferences.language} onOpen={() => selectTab('character')}/>}
           <JarCycleView key={user.id} jars={jars} jarRegistry={jarRegistry} transactions={transactions} summaries={monthlySummaries}
             monthlyIncome={monthlyIncome} resetDay={preferences.monthlyResetDay} isAmountsHidden={isAmountsHidden}><JarManagement
@@ -1796,7 +1808,7 @@ function FinanceApp() {
         )}
 
         {activeTab === 'crypto' && (
-          <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">Đang tải đầu tư...</p>}>
+          <Suspense fallback={<LoadingSection>Đang tải đầu tư...</LoadingSection>}>
           <InvestmentDashboard
             bankAccounts={bankAccounts}
             cryptoAssets={cryptoAssets}
@@ -1815,7 +1827,7 @@ function FinanceApp() {
         )}
 
         {activeTab === 'analytics' && (
-          <Suspense fallback={<p className="py-8 text-center text-sm text-zinc-400">Đang tải thống kê...</p>}>
+          <Suspense fallback={<LoadingSection>Đang tải thống kê...</LoadingSection>}>
           {user && !isSimple && <div data-ui="leaderboard-jump" className="character-feature mb-4 flex justify-end" data-no-translate="true">
             <button type="button" className="character-button" aria-controls="character-leaderboard-title" onClick={() => {
               const heading = document.getElementById('character-leaderboard-title');

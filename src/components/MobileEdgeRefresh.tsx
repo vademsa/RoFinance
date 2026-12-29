@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { Check, Loader2, RefreshCw } from 'lucide-react';
+import { Check, Loader2, RefreshCw, TriangleAlert } from 'lucide-react';
 
 type Edge = 'top' | 'bottom';
 type Phase = 'pulling' | 'ready' | 'loading' | 'success' | 'error';
@@ -181,14 +181,13 @@ export function MobileEdgeRefresh({ scrollRef, language, onRefresh }: MobileEdge
 
   return (
     <div role="status" aria-live="polite"
-      className={`mobile-refresh-indicator mobile-refresh-${feedback.edge}`}
-      style={feedback.edge === 'top' ? { top: feedback.anchor } : { bottom: feedback.anchor }}>
-      <div className="mobile-refresh-surface" style={{ opacity: Math.min(1, feedback.progress * 2) }}>
-        {feedback.phase === 'loading' ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-          : feedback.phase === 'success' ? <Check className="h-5 w-5" aria-hidden="true" />
-            : <RefreshCw className="h-5 w-5" aria-hidden="true" style={{ transform: `rotate(${feedback.progress * 180}deg)` }} />}
-      </div>
-      <span className="mobile-refresh-label">{labels[feedback.phase]}</span>
+      className="mobile-refresh-indicator" data-phase={feedback.phase}
+      style={{ opacity: Math.min(1, feedback.progress * 2), [feedback.edge]: feedback.anchor + 10 }}>
+      {feedback.phase === 'loading' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        : feedback.phase === 'success' ? <Check className="h-4 w-4" aria-hidden="true" />
+          : feedback.phase === 'error' ? <TriangleAlert className="h-4 w-4" aria-hidden="true" />
+            : <RefreshCw className="h-4 w-4" aria-hidden="true" style={{ transform: `rotate(${feedback.progress * 180}deg)` }} />}
+      <span>{labels[feedback.phase]}</span>
     </div>
   );
 }

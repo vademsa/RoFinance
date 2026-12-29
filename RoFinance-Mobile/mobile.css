@@ -42,49 +42,37 @@ body {
   left: 50%;
   z-index: 50;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 1rem;
   transform: translateX(-50%);
+  border: 1px solid #3f3f46;
+  border-radius: 9999px;
+  background: #18181b;
+  color: #fafafa;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 28%);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
   pointer-events: none;
 }
 
-.mobile-refresh-surface {
-  display: grid;
-  width: 72px;
-  height: 38px;
-  place-items: center;
-  border-radius: 0 0 50% 50% / 0 0 100% 100%;
+.mobile-refresh-indicator svg { flex-shrink: 0; color: #a5b4fc; }
+.mobile-refresh-indicator[data-phase='success'] svg { color: #34d399; }
+.mobile-refresh-indicator[data-phase='error'] svg { color: #fb7185; }
+
+html[data-theme='light'] .mobile-refresh-indicator {
+  border-color: #d4d4d8;
   background: #fff;
-  color: #4338ca;
-  box-shadow: 0 5px 16px rgb(0 0 0 / 22%);
-}
-
-.mobile-refresh-bottom {
-  flex-direction: column-reverse;
-}
-
-.mobile-refresh-bottom .mobile-refresh-surface {
-  border-radius: 50% 50% 0 0 / 100% 100% 0 0;
-  box-shadow: 0 -5px 16px rgb(0 0 0 / 22%);
-}
-
-.mobile-refresh-label {
-  max-width: calc(100vw - 2rem);
-  padding: 0.25rem 0.6rem;
-  border-radius: 999px;
-  background: rgb(24 24 27 / 90%);
-  color: #fff;
-  box-shadow: 0 3px 10px rgb(0 0 0 / 18%);
-  font-size: 0.7rem;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-html[data-theme='light'] .mobile-refresh-label {
-  background: rgb(255 255 255 / 96%);
   color: #18181b;
+  box-shadow: 0 8px 24px rgb(24 24 27 / 14%);
 }
+
+html[data-theme='light'] .mobile-refresh-indicator svg { color: #4f46e5; }
+html[data-theme='light'] .mobile-refresh-indicator[data-phase='success'] svg { color: #047857; }
+html[data-theme='light'] .mobile-refresh-indicator[data-phase='error'] svg { color: #be123c; }
 
 @media (prefers-reduced-motion: reduce) {
   .mobile-refresh-indicator .animate-spin {
