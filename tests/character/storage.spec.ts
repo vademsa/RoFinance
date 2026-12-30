@@ -124,3 +124,27 @@ test('unsent entries are sealed on this device only while Google is unreachable'
   await expect(banner).toHaveCount(0);
   expect(await stored(page)).toEqual([]);
 });
+
+test('the phone app waits for the browser, explains a refusal, then confirms the sheet', async ({ page }, info) => {
+  await characterFixture(page, { language: 'vi', light: info.project.name === 'phone-light' });
+  let status: object = appStatus, result: string | null = null; const opened: string[] = [];
+  await page.context().route('**/api/storage', (route) => route.fulfill({ json: status }));
+  await page.context().route('**/api/storage/google', (route) => { opened.push(route.request().postDataJSON().language); return route.fulfill({ json: { url: '/phone-browser', attempt: 'one' } }); });
+  // Like the app's web view: the address opens elsewhere and this page stays as it is.
+  await page.context().route('**/phone-browser', (route) => route.fulfill({ status: 204 }));
+  await page.context().route('**/api/storage/google/result?attempt=one', (route) => route.fulfill({ json: { result } }));
+  await page.goto('/');
+  const dialog = await openSettings(page);
+  await dialog.getByRole('button', { name: 'Chuyển sang Google Sheet' }).click();
+  await expect(dialog.getByText('Hoàn tất trong trình duyệt vừa mở, rồi quay lại app này.')).toBeVisible();
+  await page.screenshot({ path: info.outputPath('waiting.png') });
+  result = 'SHEET_DENIED';
+  await expect(dialog.getByRole('alert')).toContainText('chưa cho phép');
+  result = null;
+  await dialog.getByRole('button', { name: 'Chuyển sang Google Sheet' }).click();
+  await expect(dialog.getByRole('button', { name: 'Mở lại trang Google' })).toBeVisible();
+  status = sheetStatus; result = 'connected';
+  await expect(page.getByText('Đã kết nối Google Sheet.')).toBeVisible();
+  await expect(page.locator('[data-storage-mode="sheet"]')).toBeVisible();
+  expect(opened).toEqual(['vi', 'vi']);
+});

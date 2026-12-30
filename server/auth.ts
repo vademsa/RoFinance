@@ -13,6 +13,7 @@ declare module 'express-session' {
     oauthState?: string;
     oauthProvider?: 'google' | 'apple';
     oauthStorageUser?: string; // Set only while asking Google for permission to keep a sheet.
+    oauthStorageAttempt?: string; // The same, when the phone app asked and this browser is not signed in.
   }
 }
 

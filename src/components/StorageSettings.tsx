@@ -24,16 +24,17 @@ export function StorageBanner({ state, language, onRetry, onOpen }: { state: Boo
   </div>;
 }
 
-export function StorageSettings({ language, native, result, conflict, getCopy, getUnsynced, onDropUnsynced, onBeforeConnect, onSwitched, onClose }: {
-  language: Language; native: boolean; result: string | null; conflict: boolean;
+export function StorageSettings({ language, result, conflict, getCopy, getUnsynced, onDropUnsynced, onBeforeConnect, onConnected, onSwitched, onClose }: {
+  language: Language; result: string | null; conflict: boolean;
   getCopy: () => Promise<DeviceCopy | undefined>; getUnsynced: () => Promise<DeviceCopy | undefined>; onDropUnsynced: () => Promise<void>;
-  onBeforeConnect: () => Promise<void>; onSwitched: () => Promise<void>; onClose: () => void;
+  onBeforeConnect: () => Promise<void>; onConnected: () => Promise<void>; onSwitched: () => Promise<void>; onClose: () => void;
 }) {
   const t = (vi: string, en: string) => language === 'en' ? en : vi;
   const [status, setStatus] = useState<StorageStatus | null>(null), [busy, setBusy] = useState(false);
   const [error, setError] = useState(() => isSheetErrorCode(result) ? sheetMessage(result, language) : '');
   const [failure, setFailure] = useState<SheetErrorCode | null>(null), [confirming, setConfirming] = useState<'app' | 'copy' | 'empty' | null>(null);
   const [copy, setCopy] = useState<DeviceCopy | undefined>(), [unsynced, setUnsynced] = useState<DeviceCopy | undefined>();
+  const [attempt, setAttempt] = useState<string | null>(null); // Being answered in the phone's browser.
   const run = async (action: () => Promise<void>) => {
     setBusy(true); setError('');
     try { await action(); }
@@ -47,7 +48,30 @@ export function StorageSettings({ language, native, result, conflict, getCopy, g
     storageApi.status().then(setStatus, () => setError(t('Không kết nối được máy chủ. Thử lại sau.', 'The server could not be reached. Try again later.')));
     void getCopy().then(setCopy); void getUnsynced().then(setUnsynced);
   }, []);
-  const connect = () => run(async () => { if (status?.mode === 'app') await onBeforeConnect(); window.location.assign((await storageApi.authorize()).url); });
+  const connect = () => run(async () => {
+    if (status?.mode === 'app') await onBeforeConnect();
+    const next = await storageApi.authorize(language);
+    setAttempt(next.attempt || null);
+    window.location.assign(next.url); // The phone app hands outside addresses to the phone's browser.
+  });
+  useEffect(() => {
+    if (!attempt) return;
+    let active = true, asking = false;
+    const check = async () => {
+      if (asking || document.visibilityState !== 'visible') return;
+      asking = true;
+      try {
+        const result = await storageApi.outcome(attempt);
+        if (!active || !result) return;
+        setAttempt(null);
+        if (result === 'connected') await onConnected();
+        else setError(isSheetErrorCode(result) ? sheetMessage(result, language) : t('Chưa kết nối được.', 'Could not connect.'));
+      } catch { /* Offline while switching apps; asked again shortly. */ } finally { asking = false; }
+    };
+    const timer = window.setInterval(() => void check(), 3000);
+    document.addEventListener('visibilitychange', check);
+    return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  }, [attempt]);
   const leave = (choice: 'app' | 'copy' | 'empty') => run(async () => {
     // Read again now: entries may have been added since this dialog opened.
     const latest = choice === 'copy' ? await getCopy() || copy : undefined;
@@ -58,8 +82,9 @@ export function StorageSettings({ language, native, result, conflict, getCopy, g
     link.download = `rofinance-ban-tren-may-${saved.savedAt.slice(0, 10)}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
   const sheet = status?.mode === 'sheet';
-  const connectButton = native ? <p className="text-sm text-zinc-300">{t('Mở RoFinance bằng trình duyệt để kết nối Google Sheet.', 'Open RoFinance in a browser to connect Google Sheets.')}</p>
-    : <button type="button" disabled={busy} className={primary + ' w-full'} onClick={() => void connect()}>{sheet ? t('Kết nối lại Google', 'Reconnect Google') : busy ? t('Đang mở Google…', 'Opening Google…') : t('Chuyển sang Google Sheet', 'Move to Google Sheets')}</button>;
+  const connectButton = <>
+    {attempt && <p role="status" className="text-sm leading-relaxed text-zinc-300">{t('Hoàn tất trong trình duyệt vừa mở, rồi quay lại app này.', 'Finish in the browser that just opened, then come back to this app.')}</p>}
+    <button type="button" disabled={busy} className={primary + ' w-full'} onClick={() => void connect()}>{busy ? t('Đang mở Google…', 'Opening Google…') : attempt ? t('Mở lại trang Google', 'Open the Google page again') : sheet ? t('Kết nối lại Google', 'Reconnect Google') : t('Chuyển sang Google Sheet', 'Move to Google Sheets')}</button></>;
   return <Dialog title={t('Nơi lưu dữ liệu', 'Where data is kept')} closeLabel={t('Đóng', 'Close')} onClose={onClose}>
     {!status && !error && <p role="status" className="mt-4 text-sm text-zinc-400">{t('Đang tải…', 'Loading…')}</p>}
     {result === 'connected' && sheet && <p role="status" className="mt-4 flex items-center gap-2 text-sm font-bold text-emerald-400"><Check size={18} aria-hidden="true"/>{t('Đã kết nối Google Sheet.', 'Google Sheets is connected.')}</p>}
@@ -78,7 +103,7 @@ export function StorageSettings({ language, native, result, conflict, getCopy, g
         <li>{t('Máy này không giữ sổ. Chỉ khi Google lỗi, khoản chưa gửi được giữ tạm dưới dạng mã hóa rồi xóa ngay khi gửi xong.', 'This device does not keep your books. Only entries Google could not accept are held, encrypted, and erased once sent.')}</li>
         <li>{t('Hãy sửa giao dịch trong app. Sửa trong Google Sheet sẽ bị ghi đè.', 'Edit entries in the app. Changes made in the spreadsheet are overwritten.')}</li>
       </ul>
-      {status.available || native ? connectButton : <p className="text-sm text-zinc-400">{t('Máy chủ chưa cấu hình đăng nhập Google.', 'Google sign-in is not configured on the server.')}</p>}
+      {status.available ? connectButton : <p className="text-sm text-zinc-400">{t('Máy chủ chưa cấu hình đăng nhập Google.', 'Google sign-in is not configured on the server.')}</p>}
     </div>}
     {sheet && <div className="mt-5 space-y-3">
       {connectButton}

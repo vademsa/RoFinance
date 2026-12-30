@@ -34,6 +34,7 @@ import { createBankNoticeRouter } from './server/bankNoticeRoutes';
 import { FinanceStorage } from './server/financeStorage';
 import { GoogleSheets, SheetError } from './server/googleSheets';
 import { createStorageRouter } from './server/storageRoutes';
+import { createSheetBrowserRouter, finishSheetAttempt, SheetHandoff } from './server/sheetHandoff';
 import { createCategoryChartRouter } from './server/categoryChartRoutes';
 import { createJarAllocationRouter } from './server/jarAllocationRoutes';
 import { createAdminRouter, createAdminPageHandler, earlyAdminHeaders, adminErrorBoundary } from './server/adminRoutes';
@@ -155,13 +156,21 @@ async function startServer() {
   app.use('/api/mobile', mobileRoutes);
   const googleSheets = new GoogleSheets(getGoogleConfig);
   const financeStorage = new FinanceStorage(pool, process.env.SESSION_SECRET!, googleSheets);
+  const sheetHandoff = new SheetHandoff();
+  app.use('/api/storage/browser', createSheetBrowserRouter(sheetHandoff, buildGoogleSheetUrl));
   app.use('/api/storage', createStorageRouter(financeStorage, requireAuth, async () => (await getProviderStatus()).google, async (req) => {
     const state = createOAuthState();
     req.session.oauthState = state;
     req.session.oauthProvider = 'google';
     req.session.oauthStorageUser = req.session.userId;
+    req.session.oauthStorageAttempt = undefined;
     return buildGoogleSheetUrl(state, req.session.email);
-  }));
+  }, { handoff: sheetHandoff, begin: async (owner, language) => {
+    const email = (await pool.query<{ email: string }>('SELECT email FROM users WHERE id=$1', [owner])).rows[0]?.email;
+    if (!email || !(await getProviderStatus()).google) throw new SheetError('SHEET_FAILED');
+    const { ticket, attempt } = sheetHandoff.create(owner, email, language);
+    return { url: `${await getPublicAppUrl()}/api/storage/browser/start?ticket=${ticket}`, attempt };
+  } }));
   app.use('/api/character', createCharacterRouter(new CharacterStore(pool, undefined, undefined, financeStorage), requireAuth));
   app.use('/api/bank-notices', createBankNoticeRouter(new BankNoticeStore(pool, process.env.SESSION_SECRET!), requireAuth,
     () => (process.env.APP_URL || '').replace(/\/+$/, '')));
@@ -328,12 +337,15 @@ async function startServer() {
       req.session.oauthState = state;
       req.session.oauthProvider = 'google';
       req.session.oauthStorageUser = undefined;
+      req.session.oauthStorageAttempt = undefined;
       res.redirect(await buildGoogleAuthorizationUrl(state));
     } catch (error) {
       oauthFailure(res, error);
     }
   });
 
+  app.get('/api/auth/google/callback', finishSheetAttempt(sheetHandoff, async (owner, code) =>
+    financeStorage.connect(owner, await googleSheets.grant(code, `${await getPublicAppUrl()}/api/auth/google/callback`))));
   app.get('/api/auth/google/callback', async (req, res) => {
     const storageUser = req.session.oauthStorageUser;
     if (storageUser) {

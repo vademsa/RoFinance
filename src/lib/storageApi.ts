@@ -13,6 +13,8 @@ export const storageApi = {
   /** Opens unsent entries sealed in this browser. */
   deviceKey: () => request<{ key: string }>('/device-key').then((result) => result.key),
   /** The address of Google's own permission page. */
-  authorize: () => request<{ url: string }>('/google', {}),
+  authorize: (language: 'vi' | 'en') => request<{ url: string; attempt?: string }>('/google', { language }),
+  /** How a request finished in the phone's browser ended; null while it is still open. */
+  outcome: (attempt: string) => request<{ result: string | null }>(`/google/result?attempt=${encodeURIComponent(attempt)}`).then((answer) => answer.result),
   useApp: (replacement: { data?: unknown; empty?: true } = {}) => request<{ success: true }>('/app', replacement),
 };

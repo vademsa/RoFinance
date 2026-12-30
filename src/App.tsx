@@ -933,9 +933,10 @@ function FinanceApp() {
     return <LoadingScreen>Đang tải dữ liệu tài khoản...</LoadingScreen>;
   }
 
-  const storageSettings = isStorageOpen && <StorageSettings key={user.id} language={preferences.language} native={isNativeApp} result={storageResult} conflict={booksState.conflict}
+  const storageSettings = isStorageOpen && <StorageSettings key={user.id} language={preferences.language} result={storageResult} conflict={booksState.conflict}
     getCopy={() => books.copy(user.id)} getUnsynced={() => books.unsynced(user.id)} onDropUnsynced={() => books.dropUnsynced(user.id)}
     onBeforeConnect={refreshAccountData}
+    onConnected={async () => { await books.discard(user.id); setStorageResult('connected'); setRetryLoadAttempt((value) => value + 1); }}
     onSwitched={async () => { await books.discard(user.id); setStorageResult(null); setIsStorageOpen(false); setRetryLoadAttempt((value) => value + 1); }}
     onClose={() => { setStorageResult(null); setIsStorageOpen(false); }}/>;
 
