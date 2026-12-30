@@ -13,13 +13,13 @@ async function setup() {
   app.use(express.json(), express.urlencoded({ extended: false }), session({ secret: 'x'.repeat(40), resave: false, saveUninitialized: false }));
   app.use('/api/storage/browser', createSheetBrowserRouter(handoff, async (state, email) => `https://google.test/?state=${state}&hint=${email}`));
   app.use('/api/storage', createStorageRouter({} as any, (req, _res, next) => { req.authUserId = req.get('x-user')!; if (req.get('x-phone')) req.mobileSessionId = 'm'; next(); }, async () => true, async () => 'https://web.test/',
-    { handoff, begin: async (owner, language) => { const made = handoff.create(owner, `${owner}<b>@example.com`, language); return { url: `/api/storage/browser/start?ticket=${made.ticket}`, attempt: made.attempt }; } }));
+    { handoff, begin: async (owner, language, app) => { const made = handoff.create(owner, `${owner}<b>@example.com`, language, app); return { url: `/api/storage/browser/start?ticket=${made.ticket}`, attempt: made.attempt }; } }));
   app.get('/api/auth/google/callback', finishSheetAttempt(handoff, async (owner, code) => { if (failure) throw failure; connected.push([owner, code]); }), (_req, res) => { res.send('sign-in'); });
   const server = app.listen(0, '127.0.0.1'); await new Promise((resolve) => server.once('listening', resolve));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { redirect: 'manual', headers });
   const post = (path: string, body: object, headers: Record<string, string> = {}) => fetch(base + path, { method: 'POST', redirect: 'manual', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
-  const begin = async (user = 'a', language = 'vi') => { const made = await (await post('/api/storage/google', { language }, { 'x-user': user, 'x-phone': '1' })).json(); return { ...made, ticket: new URL(made.url, base).searchParams.get('ticket')! }; };
+  const begin = async (user = 'a', app?: string) => { const made = await (await post('/api/storage/google', { language: 'vi', app }, { 'x-user': user, 'x-phone': '1' })).json(); return { ...made, ticket: new URL(made.url, base).searchParams.get('ticket')! }; };
   const toGoogle = async (ticket: string) => { const res = await post('/api/storage/browser/start', { ticket }); return { status: res.status, cookie: res.headers.get('set-cookie')?.split(';')[0] || '', state: res.status === 303 ? new URL(res.headers.get('location')!).searchParams.get('state')! : '' }; };
   const outcome = async (attempt: string, user = 'a') => (await (await get(`/api/storage/google/result?attempt=${attempt}`, { 'x-user': user })).json()).result;
   return { connected, get, post, begin, toGoogle, outcome, later: (ms: number) => { time += ms; }, fail: (error: Error | null) => { failure = error; }, close: () => server.close() };
@@ -63,5 +63,20 @@ test('a wrong browser, forged state, refusal, failure or old ticket connects not
     assert.equal(s.connected.length, 0);
     assert.equal((await s.post('/api/storage/google', {}, { 'x-user': 'a' })).status, 503); // No phone token and no browser session.
     assert.equal((await s.get('/api/storage/browser/done?result=%3Cscript%3E')).status, 400);
+  } finally { s.close(); }
+});
+
+test('the last page counts down and returns only to the Android app', async () => {
+  const s = await setup();
+  try {
+    const asked = await s.begin('a', 'android'), google = await s.toGoogle(asked.ticket);
+    const done = (await s.get(`/api/auth/google/callback?state=${google.state}&code=ok`, { cookie: google.cookie })).headers.get('location')!;
+    assert.match(done, /&app=android$/);
+    const android = await s.get(done), html = await android.text(), nonce = /script-src 'nonce-([^']+)'/.exec(android.headers.get('content-security-policy')!)![1];
+    assert.ok(html.includes(`<script nonce="${nonce}">`)); assert.match(html, /href="rofinance:\/\/google-done"/); assert.match(html, />3<\/b> giây/);
+    const ios = await (await s.get('/api/storage/browser/done?result=connected&app=ios')).text();
+    assert.match(ios, />3<\/b> giây/); assert.doesNotMatch(ios, /rofinance:/);
+    const other = await (await s.get('/api/storage/browser/done?result=connected&app=x')).text();
+    assert.doesNotMatch(other, /<script|rofinance:/);
   } finally { s.close(); }
 });

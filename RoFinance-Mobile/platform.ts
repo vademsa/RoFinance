@@ -1,5 +1,6 @@
 import type { BankAccount, Jar, Transaction } from '../src/types';
 import type { AnalyticsCycle } from '../src/utils/analytics';
+import { Capacitor } from '@capacitor/core';
 import { Browser } from '@capacitor/browser';
 import { Preferences } from '@capacitor/preferences';
 import type { CharacterReceiptStorage } from '../shared/characterReceipt';
@@ -24,7 +25,18 @@ export const openGooglePage = async (url: string) => {
   await Browser.close().catch(() => undefined); // One left open would keep the new page from showing.
   await Browser.open({ url, presentationStyle: 'popover' }); // A sheet on iPhone: the app behind it keeps running.
 };
-export const closeGooglePage = () => Browser.close().catch(() => undefined);
+export const phoneApp: 'android' | 'ios' | null = Capacitor.getPlatform() === 'ios' ? 'ios' : Capacitor.getPlatform() === 'android' ? 'android' : null;
+
+/** Lets the page finish its three-second countdown. On Android the page itself returns here; closing is then only a safeguard. */
+export const closeGooglePage = async () => {
+  if (phoneApp === 'ios' || document.visibilityState !== 'visible') await new Promise<void>((resolve) => {
+    const finish = () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', seen); resolve(); };
+    const seen = () => { if (phoneApp === 'android' && document.visibilityState === 'visible') finish(); };
+    const timer = window.setTimeout(finish, phoneApp === 'ios' ? 2500 : 5000);
+    document.addEventListener('visibilitychange', seen);
+  });
+  await Browser.close().catch(() => undefined);
+};
 
 export async function loadLegacyData() {
   // A native WebView must never import financial records from browser storage.

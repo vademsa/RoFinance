@@ -5,8 +5,13 @@ import { SheetError } from './googleSheets';
 import { isSheetErrorCode, sheetMessage, type SheetErrorCode } from '../shared/financeStorage';
 
 type Language = 'vi' | 'en';
+/** Which phone app asked; null for versions that cannot be brought back by the page. */
+export type PhoneApp = 'android' | 'ios' | null;
+export const phoneApp = (value: unknown): PhoneApp => value === 'android' || value === 'ios' ? value : null;
 export type SheetResult = 'connected' | SheetErrorCode;
-interface Attempt { id: string; owner: string; email: string; language: Language; until: number; result: SheetResult | null }
+interface Attempt { id: string; owner: string; email: string; language: Language; app: PhoneApp; until: number; result: SheetResult | null }
+/** Declared in the Android app's manifest. It only brings the app forward and carries nothing. */
+const APP_RETURN_URL = 'rofinance://google-done';
 const TICKET_MS = 10 * 60_000;
 const LIMIT = 1000;
 
@@ -22,11 +27,11 @@ export class SheetHandoff {
   private sweep() {
     for (const map of [this.tickets, this.attempts]) for (const [key, item] of map) if (item.until <= this.now() || map.size > LIMIT) map.delete(key);
   }
-  create(owner: string, email: string, language: Language) {
+  create(owner: string, email: string, language: Language, app: PhoneApp = null) {
     this.sweep();
     for (const [key, item] of this.tickets) if (item.owner === owner) this.tickets.delete(key); // Only the latest request counts.
     const ticket = randomBytes(32).toString('base64url');
-    const attempt: Attempt = { id: randomBytes(16).toString('base64url'), owner, email, language, until: this.now() + TICKET_MS, result: null };
+    const attempt: Attempt = { id: randomBytes(16).toString('base64url'), owner, email, language, app, until: this.now() + TICKET_MS, result: null };
     this.tickets.set(ticket, attempt); this.attempts.set(attempt.id, attempt);
     return { ticket, attempt: attempt.id };
   }
@@ -44,10 +49,11 @@ export class SheetHandoff {
 
 const escape = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 const page = (language: Language, title: string, body: string) => `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>${escape(title)} · RoFinance</title><style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.6 system-ui,sans-serif;background:#f4f4f5;color:#18181b}main{box-sizing:border-box;width:100%;max-width:26rem;padding:1.5rem}h1{font-size:1.35rem;line-height:1.35;margin:0 0 .75rem}p{margin:0 0 1rem;overflow-wrap:anywhere}button{width:100%;min-height:3rem;border:0;border-radius:1rem;background:#5a55e3;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.6 system-ui,sans-serif;background:#f4f4f5;color:#18181b}main{box-sizing:border-box;width:100%;max-width:26rem;padding:1.5rem}h1{font-size:1.35rem;line-height:1.35;margin:0 0 .75rem}p{margin:0 0 1rem;overflow-wrap:anywhere}button{width:100%;min-height:3rem;border:0;border-radius:1rem;background:#5a55e3;color:#fff;font:inherit;font-weight:700;cursor:pointer}a{display:grid;place-items:center;min-height:3rem;border-radius:1rem;background:#5a55e3;color:#fff;font-weight:700;text-decoration:none}
 @media(prefers-color-scheme:dark){body{background:#09090b;color:#f4f4f5}}</style></head><body><main><h1>${escape(title)}</h1>${body}</main></body></html>`;
 
-const donePath = (result: SheetResult, language: Language) => `/api/storage/browser/done?result=${result}&lang=${language}`;
+const donePath = (result: SheetResult, from?: Pick<Attempt, 'language' | 'app'>) =>
+  `/api/storage/browser/done?result=${result}&lang=${from?.language || 'vi'}${from?.app ? `&app=${from.app}` : ''}`;
 
 /** Pages shown in the phone's browser. They need no sign-in: the ticket stands for the account that asked. */
 export function createSheetBrowserRouter(handoff: SheetHandoff, googleUrl: (state: string, email: string) => Promise<string>) {
@@ -82,16 +88,26 @@ export function createSheetBrowserRouter(handoff: SheetHandoff, googleUrl: (stat
     }
     catch (error) {
       console.error('Sheet handoff error:', error instanceof Error ? error.message : 'unknown');
-      handoff.finish(item.id, 'SHEET_FAILED'); res.redirect(303, donePath('SHEET_FAILED', item.language));
+      handoff.finish(item.id, 'SHEET_FAILED'); res.redirect(303, donePath('SHEET_FAILED', item));
     }
   });
   router.get('/done', (req, res) => {
     const language: Language = req.query.lang === 'en' ? 'en' : 'vi', en = language === 'en';
     const code = isSheetErrorCode(req.query.result) ? req.query.result : null;
     if (!code && req.query.result !== 'connected') { res.status(400).send(expired); return; }
-    const back = en ? 'The RoFinance app continues by itself. If this page stays open, close it.' : 'App RoFinance sẽ tự tiếp tục. Nếu trang này không tự đóng, bạn hãy đóng nó.';
-    res.send(code ? page(language, en ? 'Not connected' : 'Chưa kết nối được', `<p>${escape(sheetMessage(code, language))}</p><p>${back}</p>`)
-      : page(language, en ? 'Google Sheets is connected' : 'Đã kết nối Google Sheet', `<p>${back}</p>`));
+    const app = phoneApp(req.query.app);
+    let back = `<p>${en ? 'The RoFinance app continues by itself. If this page stays open, close it.' : 'App RoFinance sẽ tự tiếp tục. Nếu trang này không tự đóng, bạn hãy đóng nó.'}</p>`;
+    if (app) {
+      const nonce = randomBytes(16).toString('base64');
+      res.set('Content-Security-Policy', `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`);
+      // Android returns to the app that opened this page. On iPhone the app closes the sheet itself: an address there would ask first.
+      const link = app === 'android' ? `<a id="back" href="${APP_RETURN_URL}">${en ? 'Back to the app now' : 'Quay lại app ngay'}</a>` : '';
+      const late = app === 'android' ? (en ? 'Tap the button below to go back.' : 'Bấm nút bên dưới để quay lại app.') : (en ? 'If this page stays open, tap the close button.' : 'Nếu trang chưa đóng, hãy bấm nút đóng ở góc trên.');
+      back = `<p role="status">${en ? 'Back to the app in <b id="left">3</b> seconds…' : 'Tự quay lại app sau <b id="left">3</b> giây…'}</p>${link}
+        <script nonce="${nonce}">let left=3;const timer=setInterval(()=>{left--;if(left>0){document.getElementById('left').textContent=left;return}clearInterval(timer);${app === 'android' ? `location.href=${JSON.stringify(APP_RETURN_URL)};` : ''}setTimeout(()=>{document.querySelector('[role=status]').textContent=${JSON.stringify(late)}},1500)},1000)</script>`;
+    }
+    res.send(code ? page(language, en ? 'Not connected' : 'Chưa kết nối được', `<p>${escape(sheetMessage(code, language))}</p>${back}`)
+      : page(language, en ? 'Google Sheets is connected' : 'Đã kết nối Google Sheet', back));
   });
   return router;
 }
@@ -115,6 +131,6 @@ export function finishSheetAttempt(handoff: SheetHandoff, connect: (owner: strin
       result = error instanceof SheetError ? error.code : 'SHEET_FAILED';
     }
     if (attempt) handoff.finish(attempt.id, result);
-    res.redirect(donePath(result, attempt?.language || 'vi'));
+    res.redirect(donePath(result, attempt));
   };
 }

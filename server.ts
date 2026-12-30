@@ -165,10 +165,10 @@ async function startServer() {
     req.session.oauthStorageUser = req.session.userId;
     req.session.oauthStorageAttempt = undefined;
     return buildGoogleSheetUrl(state, req.session.email);
-  }, { handoff: sheetHandoff, begin: async (owner, language) => {
+  }, { handoff: sheetHandoff, begin: async (owner, language, app) => {
     const email = (await pool.query<{ email: string }>('SELECT email FROM users WHERE id=$1', [owner])).rows[0]?.email;
     if (!email || !(await getProviderStatus()).google) throw new SheetError('SHEET_FAILED');
-    const { ticket, attempt } = sheetHandoff.create(owner, email, language);
+    const { ticket, attempt } = sheetHandoff.create(owner, email, language, app);
     return { url: `${await getPublicAppUrl()}/api/storage/browser/start?ticket=${ticket}`, attempt };
   } }));
   app.use('/api/character', createCharacterRouter(new CharacterStore(pool, undefined, undefined, financeStorage), requireAuth));
