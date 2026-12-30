@@ -17,6 +17,9 @@ test('allowance leaves out safety, investing and debt money and counts today', (
   const result = getSpendingAllowance(jars, 25, now);
   assert.deepEqual(result.jars.map((jar) => jar.code), ['NEC', 'PLAY', 'GIVE', 'EDU']);
   assert.equal(result.remaining, 3_900_000);
+  assert.equal(result.total.remaining, 6_900_000);
+  assert.equal(result.reserved.remaining, 3_000_000);
+  assert.equal(result.remaining + result.reserved.remaining, result.total.remaining);
   assert.equal(result.daysLeft, 29); // 27/12 to 24/01, both included.
   assert.equal(result.perDay, 134_000); // 134,482 rounded down.
   assert.equal(getSpendingAllowance(jars, 28, now).daysLeft, 1);

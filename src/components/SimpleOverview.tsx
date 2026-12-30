@@ -31,9 +31,10 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
   const [, setPeriod] = useNavigationState('dashboard.period', 'CURRENT', 'context');
   const today = toLocalDateKey(new Date());
   const allowance = getSpendingAllowance(jars, resetDay);
-  const hasBudget = allowance.budget > 0;
-  const isOver = allowance.remaining < 0;
-  const used = hasBudget ? Math.min(100, Math.max(0, allowance.spent / allowance.budget * 100)) : 0;
+  const { total } = allowance;
+  const hasBudget = total.budget > 0;
+  const isOver = total.remaining < 0;
+  const used = hasBudget ? Math.min(100, Math.max(0, total.spent / total.budget * 100)) : 0;
   const money = (value: number) => formatVND(value, isAmountsHidden);
   const accounts = useMemo(() => deduplicateBankAccounts(bankAccounts), [bankAccounts]);
   const balance = accounts.reduce((sum, account) => sum + getBankAccountBalance(jars, account, transactions), 0);
@@ -44,16 +45,18 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
 
   return <div data-no-translate="true" data-ui="simple-overview" className="mx-auto max-w-3xl space-y-4" aria-label={t('Tổng quan', 'Overview')}>
     <h1 className="sr-only">{t('Tổng quan', 'Overview')}</h1>
-    <section className="simple-hero relative isolate rounded-3xl p-6 sm:p-8" aria-label={t('Còn tiêu được', 'Left to spend')}>
+    <section className="simple-hero relative isolate rounded-3xl p-6 sm:p-8" aria-label={t('Hạn mức hũ còn lại', 'Remaining jar budget')}>
       {/* The whole card opens the jars; the two buttons sit above this layer. */}
       <button type="button" onClick={() => openJars()} aria-label={t('Xem các hũ', 'View jars')} className="absolute inset-0 z-10 cursor-pointer rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"/>
       <ChevronRight size={22} className="pointer-events-none absolute right-5 top-6 opacity-80 sm:top-8" aria-hidden="true"/>
-      <p className="text-sm font-semibold opacity-90">{isOver ? t('Đã tiêu quá', 'Overspent by') : t('Còn tiêu được', 'Left to spend')}</p>
-      <p data-metric="allowance" className="mt-1 break-words text-4xl font-black tabular-nums tracking-tight sm:text-5xl">{money(Math.abs(allowance.remaining))}</p>
+      <p className="text-sm font-semibold opacity-90">{isOver ? t('Các hũ đã tiêu quá', 'Jars overspent by') : t('Hạn mức hũ còn lại', 'Remaining jar budget')}</p>
+      <p data-metric="budget" className="mt-1 break-words text-4xl font-black tabular-nums tracking-tight sm:text-5xl">{money(Math.abs(total.remaining))}</p>
       {hasBudget
-        ? <p data-metric="per-day" className="mt-2 text-sm leading-relaxed opacity-90">{isOver
-          ? t(`Còn ${allowance.daysLeft} ngày nữa mới sang chu kỳ mới.`, `${allowance.daysLeft} days until the next cycle.`)
-          : t(`Khoảng ${money(allowance.perDay)} mỗi ngày · còn ${allowance.daysLeft} ngày`, `About ${money(allowance.perDay)} a day · ${allowance.daysLeft} days left`)}</p>
+        ? <div className="mt-2 space-y-0.5 text-sm leading-relaxed opacity-90">
+          {allowance.reserved.jars.length > 0 && <p>{allowance.remaining < 0 ? t('Phần để chi tiêu đã quá', 'Spending part is over by') : t('Trong đó để chi tiêu', 'Of which for spending')} <strong data-metric="allowance">{money(Math.abs(allowance.remaining))}</strong></p>}
+          <p data-metric="per-day">{allowance.remaining < 0
+            ? t(`Còn ${allowance.daysLeft} ngày nữa mới sang chu kỳ mới.`, `${allowance.daysLeft} days until the next cycle.`)
+            : t(`Khoảng ${money(allowance.perDay)} mỗi ngày · còn ${allowance.daysLeft} ngày`, `About ${money(allowance.perDay)} a day · ${allowance.daysLeft} days left`)}</p></div>
         : <p className="mt-2 text-sm leading-relaxed opacity-90">{t('Nhập thu nhập tháng này để biết bạn còn tiêu được bao nhiêu.', 'Enter this month’s income to see what you can spend.')}</p>}
       {hasBudget && !isAmountsHidden && <div aria-hidden="true" className="simple-hero-track mt-4 h-2 overflow-hidden rounded-full"><div className="simple-hero-fill h-full rounded-full" style={{ width: `${used}%` }}/></div>}
       <div className="pointer-events-none relative z-20 mt-6 flex flex-wrap gap-3 [&>button]:pointer-events-auto">
@@ -80,18 +83,19 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
       <button type="button" onClick={onViewTransactions} className={focus + 'mt-1 inline-flex min-h-11 items-center gap-1 rounded-xl text-sm font-bold text-indigo-300'}>{t('Xem tất cả giao dịch', 'See all transactions')}<ChevronRight size={16} aria-hidden="true"/></button>
     </section>
 
-    {allowance.jars.length > 0 && <section className={card} aria-label={t('Hũ chi tiêu', 'Spending jars')}>
-      <h2 className="text-base font-bold text-white">{t('Hũ chi tiêu', 'Spending jars')}</h2>
-      <ul className="mt-3 space-y-1">{allowance.jars.map((jar) => {
-        const rest = jar.targetBudget - jar.currentSpent;
-        const ratio = jar.targetBudget > 0 ? Math.min(100, jar.currentSpent / jar.targetBudget * 100) : jar.currentSpent > 0 ? 100 : 0;
-        return <li key={jar.id}><button type="button" onClick={() => openJars(jar.id)} className={focus + 'grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-2xl px-1 py-2 text-left hover:bg-zinc-800'}>
-          <span className="break-words text-sm font-semibold text-zinc-200">{localizeText(jar.name, language)}</span>
-          <span className={'text-sm font-bold tabular-nums ' + (rest < 0 ? 'text-rose-400' : 'text-white')}>{rest < 0 ? t('Quá', 'Over') : t('Còn', 'Left')} {money(Math.abs(rest))}</span>
-          {!isAmountsHidden && <span aria-hidden="true" className="col-span-2 h-1.5 overflow-hidden rounded-full bg-zinc-700"><span className="block h-full rounded-full" style={{ width: `${ratio}%`, background: rest < 0 ? '#fb7185' : 'var(--color-indigo-500)' }}/></span>}
-        </button></li>;
-      })}</ul>
-      <p className="mt-2 text-xs leading-relaxed text-zinc-400">{t('“Còn tiêu được” là tổng các hũ này, không gồm tiền để dành, đầu tư và trả nợ.', '“Left to spend” adds up these jars. Savings, investing and debt money is not included.')}</p>
+    {total.jars.length > 0 && <section className={card} aria-label={t('Các hũ', 'Jars')}>
+      {[{ title: t('Hũ chi tiêu', 'Spending jars'), group: allowance }, { title: t('Để dành, đầu tư, trả nợ', 'Savings, investing, debt'), group: allowance.reserved }].map(({ title, group }, index) => group.jars.length > 0 && <div key={title} className={index > 0 ? 'mt-5 border-t border-zinc-800 pt-4' : ''}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h2 className="text-base font-bold text-white">{title}</h2>
+          <p className="text-sm text-zinc-400">{group.remaining < 0 ? t('Quá', 'Over') : t('Còn', 'Left')} <strong className="tabular-nums text-zinc-200">{money(Math.abs(group.remaining))}</strong></p></div>
+        <ul className="mt-3 space-y-1">{group.jars.map((jar) => {
+          const rest = jar.targetBudget - jar.currentSpent;
+          const ratio = jar.targetBudget > 0 ? Math.min(100, jar.currentSpent / jar.targetBudget * 100) : jar.currentSpent > 0 ? 100 : 0;
+          return <li key={jar.id}><button type="button" onClick={() => openJars(jar.id)} className={focus + 'grid min-h-14 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-2xl px-1 py-2 text-left hover:bg-zinc-800'}>
+            <span className="break-words text-sm font-semibold text-zinc-200">{localizeText(jar.name, language)}</span>
+            <span className={'text-sm font-bold tabular-nums ' + (rest < 0 ? 'text-rose-400' : 'text-white')}>{rest < 0 ? t('Quá', 'Over') : t('Còn', 'Left')} {money(Math.abs(rest))}</span>
+            {!isAmountsHidden && <span aria-hidden="true" className="col-span-2 h-1.5 overflow-hidden rounded-full bg-zinc-700"><span className="block h-full rounded-full" style={{ width: `${ratio}%`, background: rest < 0 ? '#fb7185' : 'var(--color-indigo-500)' }}/></span>}
+          </button></li>;
+        })}</ul></div>)}
       <button type="button" onClick={() => openJars()} className={focus + 'mt-1 inline-flex min-h-11 items-center gap-1 rounded-xl text-sm font-bold text-indigo-300'}>{t('Quản lý hũ', 'Manage jars')}<ChevronRight size={16} aria-hidden="true"/></button>
     </section>}
 

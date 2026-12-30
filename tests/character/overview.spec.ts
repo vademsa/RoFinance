@@ -113,7 +113,7 @@ test('privacy unmounts chart/progress and masks every amount in overview includi
   const { today } = await setup(page, vi);
   await page.getByRole('button', { name: vi ? 'Ẩn toàn bộ số tiền' : 'Hide all amounts', exact: true }).click();
   const overview = page.locator('[aria-label="' + (vi ? 'Tổng quan tài chính' : 'Financial overview') + '"]');
-  await expect(overview.locator('[data-metric]')).toHaveCount(4);
+  await expect(overview.locator('[data-metric]')).toHaveCount(5);
   for (const metric of await overview.locator('[data-metric]').all()) await expect(metric).toContainText('••••');
   await expect(overview.locator('.recharts-wrapper, .recharts-tooltip-wrapper')).toHaveCount(0);
   await expect(overview.locator('[style*="width:"]')).toHaveCount(0);

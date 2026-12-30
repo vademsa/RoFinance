@@ -5,9 +5,14 @@ import { allocateWholeUnits, switchJarPlan } from './jarPlans';
 
 /** Money set aside for safety, investing or debt is never offered as spending money. */
 const RESERVED_JAR_CODES = new Set(['SAFE', 'FFA', 'DEBT']);
+export const isReservedJar = (code: string) => RESERVED_JAR_CODES.has(code);
 const HISTORY_DAYS = 90;
 
+export interface JarTotals { jars: Jar[]; budget: number; spent: number; remaining: number }
 export interface SpendingAllowance {
+  /** Every jar: the same figure Full mode and the jars page show. */
+  total: JarTotals;
+  reserved: JarTotals;
   jars: Jar[];
   budget: number;
   spent: number;
@@ -18,16 +23,19 @@ export interface SpendingAllowance {
   perDay: number;
 }
 
+const sumJars = (jars: Jar[]): JarTotals => {
+  const budget = jars.reduce((sum, jar) => sum + jar.targetBudget, 0);
+  const spent = jars.reduce((sum, jar) => sum + jar.currentSpent, 0);
+  return { jars, budget, spent, remaining: budget - spent };
+};
+
 export function getSpendingAllowance(jars: Jar[], resetDay: number, now = new Date()): SpendingAllowance {
-  const spendable = jars.filter((jar) => !RESERVED_JAR_CODES.has(jar.code));
-  const budget = spendable.reduce((sum, jar) => sum + jar.targetBudget, 0);
-  const spent = spendable.reduce((sum, jar) => sum + jar.currentSpent, 0);
+  const spendable = sumJars(jars.filter((jar) => !isReservedJar(jar.code)));
   const end = getNextFinancialCycleStart(getFinancialCycleStart(now, resetDay), resetDay);
   const today = parseLocalDate(toLocalDateKey(now))!;
   const daysLeft = Math.max(1, Math.round((end.getTime() - today.getTime()) / 86_400_000));
-  const remaining = budget - spent;
-  const perDay = Math.max(0, Math.floor(remaining / daysLeft));
-  return { jars: spendable, budget, spent, remaining, daysLeft, perDay: perDay >= 1000 ? Math.floor(perDay / 1000) * 1000 : perDay };
+  const perDay = Math.max(0, Math.floor(spendable.remaining / daysLeft));
+  return { ...spendable, total: sumJars(jars), reserved: sumJars(jars.filter((jar) => isReservedJar(jar.code))), daysLeft, perDay: perDay >= 1000 ? Math.floor(perDay / 1000) * 1000 : perDay };
 }
 
 /** Ordinary expenses typed by the user, newest first. */

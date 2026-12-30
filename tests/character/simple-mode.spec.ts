@@ -11,7 +11,8 @@ test('simple overview answers what is left and hides advanced areas', async ({ p
   await characterFixture(page, { language: 'vi', experience: 'simple', entryForm: 'quick', light: info.project.name === 'phone-light' });
   await page.goto('/');
   await expect(page.locator('[data-ui="simple-overview"]')).toBeVisible();
-  // 64.45% of 10,000,000 belongs to spending jars; 100,000 is spent.
+  // The headline covers every jar, as in Full mode; 64.45% of 10,000,000 belongs to spending jars and 100,000 is spent.
+  expect(await digits(page, 'budget')).toBe('9900000');
   expect(await digits(page, 'allowance')).toBe('6345000');
   expect(await digits(page, 'today')).toBe('100000');
   await expect(page.getByRole('button', { name: /Đầu [Tt]ư/ })).toHaveCount(0);
@@ -20,6 +21,7 @@ test('simple overview answers what is left and hides advanced areas', async ({ p
   await noOverflow(page);
   await page.screenshot({ path: info.outputPath('simple.png'), fullPage: true });
   await page.getByRole('button', { name: 'Ẩn toàn bộ số tiền' }).click();
+  expect(await digits(page, 'budget')).toBe('');
   expect(await digits(page, 'allowance')).toBe('');
   expect(await page.locator('[data-ui="simple-overview"]').innerText()).not.toMatch(/\d{1,3}(\.\d{3})+/);
 });
@@ -123,12 +125,26 @@ test('an empty account is ready after three questions', async ({ page }, info) =
 
 test('tapping any text in the remaining-money card opens the jars', async ({ page }, info) => {
   await characterFixture(page, { language: 'vi', experience: 'simple', light: info.project.name === 'phone-light' });
-  for (const target of ['Còn tiêu được', 'allowance', 'per-day']) {
+  for (const target of ['Hạn mức hũ còn lại', 'budget', 'allowance', 'per-day']) {
     await page.goto('/');
     const hero = page.locator('.simple-hero');
-    const text = target.startsWith('Còn') ? hero.getByText(target, { exact: true }) : hero.locator(`[data-metric=${target}]`);
+    const text = target.startsWith('Hạn') ? hero.getByText(target, { exact: true }) : hero.locator(`[data-metric=${target}]`);
     const box = (await text.boundingBox())!;
     await page.mouse.click(box.x + 20, box.y + box.height / 2);
     await expect(page.getByRole('heading', { name: 'Quản lý hũ tài chính' })).toBeVisible();
   }
+});
+
+test('Simple mode, Full mode and the jars page show the same money', async ({ page }, info) => {
+  await characterFixture(page, { language: 'vi', experience: 'simple', light: info.project.name === 'phone-light' });
+  await page.goto('/');
+  const simple = { budget: await digits(page, 'budget'), allowance: await digits(page, 'allowance') };
+  expect(simple.budget).toBe('9900000');
+  await page.getByRole('button', { name: 'Xem các hũ' }).click();
+  await expect(page.getByText('Thặng Dư Còn Lại').locator('..')).toContainText('9.900.000');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Chuyển sang chế độ Đầy đủ' }).click();
+  await expect(page.locator('[data-ui="remaining-budget-card"]')).toBeVisible();
+  expect(await digits(page, 'budget')).toBe(simple.budget);
+  expect(await digits(page, 'allowance')).toBe(simple.allowance);
 });

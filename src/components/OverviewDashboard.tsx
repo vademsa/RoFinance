@@ -9,6 +9,7 @@ import { buildAnalyticsCycles } from '../utils/analytics';
 import { deduplicateBankAccounts, getBankAccountBalance } from '../utils/bankAccounts';
 import { dashboardDate, getDashboardCalendar, getDashboardDays, getDashboardPeriods, getDashboardTransactions, isDashboardJarTransaction, isSavingsContribution, type DashboardScope } from '../utils/dashboard';
 import { parseLocalDate, toLocalDateKey } from '../utils/monthlyCycle';
+import { isReservedJar } from '../utils/simpleMode';
 import { formatDateVI, formatShortVND, formatVND } from '../utils/formatters';
 import { getRuntimePreferences } from '../lib/preferences';
 import { CategoryIcon } from './CategoryIcon';
@@ -69,6 +70,8 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
   const budgetRows = budgetCycle?.jars || [];
   const budgetsKnown = budgetRows.length > 0 && budgetRows.every(row => row.budget !== null);
   const remaining = budgetsKnown ? budgetRows.reduce((sum, row) => sum + row.budget! - row.spent, 0) : null;
+  // The same split Simple mode shows, so both screens explain one figure.
+  const spendable = budgetsKnown && budgetRows.some(row => isReservedJar(row.code)) ? budgetRows.reduce((sum, row) => sum + (isReservedJar(row.code) ? 0 : row.budget! - row.spent), 0) : null;
   const bankBalance = accounts.reduce((sum, row) => sum + getBankAccountBalance(jars, row, transactions), 0);
   const needsReconciliation = accounts.some(row => row.balanceReconciled === false);
   const monthDate = parseLocalDate(`${month}-01`)!;
@@ -111,6 +114,7 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
       <div data-ui="remaining-budget-card" className={card + ' relative col-span-2 border-indigo-500/40 p-4 transition-colors hover:border-indigo-500/70 sm:p-5'}>
         <p className="flex items-center gap-2 text-sm font-semibold text-zinc-200"><Wallet size={18} className="shrink-0 text-indigo-300" aria-hidden="true"/>{t('Hạn mức hũ còn lại', 'Remaining jar budget')}</p>
         <p className="mt-2 break-words font-mono text-3xl font-black leading-tight tracking-tight text-white sm:text-4xl" data-metric="budget">{isAmountsHidden ? formatVND(0, true) : remaining === null ? '—' : formatVND(remaining)}</p>
+        {spendable !== null && <p className="mt-2 text-sm text-zinc-300">{spendable < 0 ? t('Phần để chi tiêu đã quá', 'Spending part is over by') : t('Trong đó để chi tiêu', 'Of which for spending')} <strong data-metric="allowance" className="text-white">{formatVND(Math.abs(spendable), isAmountsHidden)}</strong></p>}
         <p className="mt-2 text-xs leading-relaxed text-zinc-400">{remaining === null ? t('Chưa có ảnh chụp hạn mức của chu kỳ này.', 'No saved budget snapshot for this cycle.') : t('Hạn mức chi tiêu của các hũ trong kỳ · không phải số dư ngân hàng.', 'Jar spending limits for this cycle · not your bank balance.')}</p>
         <button type="button" className={button + ' mt-3 w-full border-indigo-500 bg-indigo-600 text-white after:absolute after:inset-0 after:rounded-2xl hover:bg-indigo-500 sm:w-auto'} onClick={() => onManageJars()}>{t('Quản lý hũ', 'Manage jars')}<ChevronRight size={16} aria-hidden="true"/></button>
       </div>
