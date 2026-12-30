@@ -44,9 +44,9 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
 
   return <div data-no-translate="true" data-ui="simple-overview" className="mx-auto max-w-3xl space-y-4" aria-label={t('Tổng quan', 'Overview')}>
     <h1 className="sr-only">{t('Tổng quan', 'Overview')}</h1>
-    <section className="simple-hero relative rounded-3xl p-6 sm:p-8" aria-label={t('Còn tiêu được', 'Left to spend')}>
+    <section className="simple-hero relative isolate rounded-3xl p-6 sm:p-8" aria-label={t('Còn tiêu được', 'Left to spend')}>
       {/* The whole card opens the jars; the two buttons sit above this layer. */}
-      <button type="button" onClick={() => openJars()} aria-label={t('Xem các hũ', 'View jars')} className="absolute inset-0 cursor-pointer rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"/>
+      <button type="button" onClick={() => openJars()} aria-label={t('Xem các hũ', 'View jars')} className="absolute inset-0 z-10 cursor-pointer rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"/>
       <ChevronRight size={22} className="pointer-events-none absolute right-5 top-6 opacity-80 sm:top-8" aria-hidden="true"/>
       <p className="text-sm font-semibold opacity-90">{isOver ? t('Đã tiêu quá', 'Overspent by') : t('Còn tiêu được', 'Left to spend')}</p>
       <p data-metric="allowance" className="mt-1 break-words text-4xl font-black tabular-nums tracking-tight sm:text-5xl">{money(Math.abs(allowance.remaining))}</p>
@@ -56,7 +56,7 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
           : t(`Khoảng ${money(allowance.perDay)} mỗi ngày · còn ${allowance.daysLeft} ngày`, `About ${money(allowance.perDay)} a day · ${allowance.daysLeft} days left`)}</p>
         : <p className="mt-2 text-sm leading-relaxed opacity-90">{t('Nhập thu nhập tháng này để biết bạn còn tiêu được bao nhiêu.', 'Enter this month’s income to see what you can spend.')}</p>}
       {hasBudget && !isAmountsHidden && <div aria-hidden="true" className="simple-hero-track mt-4 h-2 overflow-hidden rounded-full"><div className="simple-hero-fill h-full rounded-full" style={{ width: `${used}%` }}/></div>}
-      <div className="pointer-events-none relative mt-6 flex flex-wrap gap-3 [&>button]:pointer-events-auto">
+      <div className="pointer-events-none relative z-20 mt-6 flex flex-wrap gap-3 [&>button]:pointer-events-auto">
         <button type="button" onClick={() => onAddTransaction(today, 'expense')} className={focus + 'simple-hero-primary inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold'}><Plus size={20} aria-hidden="true"/>{t('Ghi chi', 'Add expense')}</button>
         <button type="button" onClick={() => hasBudget ? onAddTransaction(today, 'income') : onSetIncome()} className={focus + 'simple-hero-secondary inline-flex min-h-12 flex-1 items-center justify-center rounded-2xl px-5 text-base font-bold'}>{hasBudget ? t('Ghi thu', 'Add income') : t('Nhập thu nhập', 'Enter income')}</button>
       </div>

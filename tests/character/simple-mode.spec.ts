@@ -120,3 +120,15 @@ test('an empty account is ready after three questions', async ({ page }, info) =
   await expect(page.locator('[data-ui="simple-overview"]')).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('tapping any text in the remaining-money card opens the jars', async ({ page }, info) => {
+  await characterFixture(page, { language: 'vi', experience: 'simple', light: info.project.name === 'phone-light' });
+  for (const target of ['Còn tiêu được', 'allowance', 'per-day']) {
+    await page.goto('/');
+    const hero = page.locator('.simple-hero');
+    const text = target.startsWith('Còn') ? hero.getByText(target, { exact: true }) : hero.locator(`[data-metric=${target}]`);
+    const box = (await text.boundingBox())!;
+    await page.mouse.click(box.x + 20, box.y + box.height / 2);
+    await expect(page.getByRole('heading', { name: 'Quản lý hũ tài chính' })).toBeVisible();
+  }
+});
