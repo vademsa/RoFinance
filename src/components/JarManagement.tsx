@@ -321,7 +321,6 @@ export const JarManagement: React.FC<JarManagementProps> = ({
 
               {/* Progress Bar & Amounts */}
               <div className="my-3 sm:my-6 space-y-2.5">
-                {jar.code === 'SAFE' && <SafetyFundSummary investments={safetyInvestments} onUpdate={onUpdateSafetyInvestment} hidden={isAmountsHidden} />}
                 <div className="flex items-center justify-between text-xs font-bold">
                   <span className="text-zinc-400">Đã chi / Hạn mức:</span>
                   <span className={`font-mono ${isDanger ? 'text-rose-400' : isWarning ? 'text-amber-400' : 'text-zinc-100'}`}>
@@ -398,6 +397,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                   <Plus className="w-3.5 h-3.5" />
                   <span>Ghi Chi Tiêu</span>
                 </button>
+                {jar.code === 'SAFE' && <SafetyFundSummary investments={safetyInvestments} onUpdate={onUpdateSafetyInvestment} hidden={isAmountsHidden} />}
                 {jar.code === 'DEBT' && onOpenDebtModal ? (
                   <button
                     onClick={onOpenDebtModal}

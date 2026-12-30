@@ -1,3 +1,4 @@
+import { ChevronDown } from 'lucide-react';
 import type { SafetyInvestment } from '../types';
 import { getRuntimePreferences } from '../lib/preferences';
 import { formatVND } from '../utils/formatters';
@@ -8,20 +9,24 @@ export function SafetyFundSummary({ investments, onUpdate, hidden }: {
 }) {
   const en = getRuntimePreferences().language === 'en';
   const t = (vi: string, english: string) => en ? english : vi;
+  const amount = (group: SafetyInvestment[]) => formatVND(group.reduce((sum, item) => sum + getSafetyInvestmentRemaining(item), 0), hidden);
   const selected = investments.filter(item => item.includedInSafetyFund);
-  return <section data-no-translate="true" data-safety-fund-summary className="rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-4">
-    <p className="text-xs font-bold text-cyan-300">{t('Tổng tiền tiết kiệm', 'Total savings principal')}</p>
-    <p data-safety-fund-total className="mt-1 break-words font-mono text-xl font-black text-white">{formatVND(getSafetyFundPrincipal(investments), hidden)}</p>
-    <p className="mt-2 text-[11px] text-zinc-400">{t('Vốn còn lại trong các sản phẩm đã chọn. Không cộng hạn mức hũ hoặc lãi dự kiến.', 'Remaining principal in selected products. Excludes jar limits and projected interest.')}</p>
-    <div className="max-h-48 overflow-y-auto">{groupSafetyProducts(selected).map(group => <div key={group[0].id} className="mt-2 flex justify-between gap-2 text-[11px] text-zinc-200"><span className="min-w-0 break-words">{group[0].providerName} · {group[0].productName}</span><span className="shrink-0 font-mono">{formatVND(group.reduce((sum, item) => sum + getSafetyInvestmentRemaining(item), 0), hidden)}</span></div>)}</div>
-    {onUpdate && <details className="mt-3 border-t border-cyan-500/20 pt-2"><summary className="min-h-11 cursor-pointer py-3 text-xs font-bold text-cyan-300">{t('Chọn sản phẩm tiết kiệm', 'Choose savings products')}</summary>
-      {investments.length === 0 && <p className="text-xs text-zinc-400">{t('Thêm sản phẩm tại Đầu tư → Quỹ An Toàn Sinh Lãi.', 'Add products under Investments → Safety Fund.')}</p>}
-      {groupSafetyProducts(investments).map(group => <label key={group[0].id} className="flex min-h-11 cursor-pointer items-center gap-2 py-2 text-xs text-zinc-200">
+  // One button-sized line, so this jar stays as tall as its neighbours until it is opened.
+  return <details data-no-translate="true" data-safety-fund-summary className="group/savings min-w-0 flex-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 open:basis-full">
+    <summary className="flex min-h-[2.625rem] cursor-pointer list-none items-center justify-between gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
+      <span className="min-w-0 leading-tight">{t('Tiết kiệm', 'Savings')} <span data-safety-fund-total className="block break-words font-mono text-xs font-black text-white">{formatVND(getSafetyFundPrincipal(investments), hidden)}</span></span>
+      <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open/savings:rotate-180" aria-hidden="true"/>
+    </summary>
+    <div className="border-t border-cyan-500/20 px-3 py-2">
+      <p className="text-[11px] leading-relaxed text-zinc-400">{t('Vốn còn lại trong các sản phẩm đã chọn. Không cộng hạn mức hũ hoặc lãi dự kiến.', 'Remaining principal in selected products. Excludes jar limits and projected interest.')}</p>
+      {!onUpdate && <div className="max-h-48 overflow-y-auto">{groupSafetyProducts(selected).map(group => <div key={group[0].id} className="mt-2 flex justify-between gap-2 text-[11px] text-zinc-200"><span className="min-w-0 break-words">{group[0].providerName} · {group[0].productName}</span><span className="shrink-0 font-mono">{amount(group)}</span></div>)}</div>}
+      {onUpdate && investments.length === 0 && <p className="mt-2 text-xs text-zinc-400">{t('Thêm sản phẩm tại Đầu tư → Quỹ An Toàn Sinh Lãi.', 'Add products under Investments → Safety Fund.')}</p>}
+      {onUpdate && <div className="max-h-56 overflow-y-auto">{groupSafetyProducts(investments).map(group => <label key={group[0].id} className="flex min-h-11 cursor-pointer items-center gap-2 text-xs text-zinc-200">
         <input type="checkbox" checked={group.every(item => item.includedInSafetyFund === true)}
           ref={input => { if (input) input.indeterminate = group.some(item => item.includedInSafetyFund === true) && !group.every(item => item.includedInSafetyFund === true); }}
           onChange={event => { const included = event.target.checked; group.forEach(item => onUpdate({ ...item, includedInSafetyFund: included })); }} />
-        <span>{group[0].providerName} · {group[0].productName}</span>
-      </label>)}
-    </details>}
-  </section>;
+        <span className="min-w-0 flex-1 break-words">{group[0].providerName} · {group[0].productName}</span><span aria-hidden="true" className="shrink-0 font-mono text-[11px] text-zinc-400">{amount(group)}</span>
+      </label>)}</div>}
+    </div>
+  </details>;
 }

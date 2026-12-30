@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+/* Clear but slightly gentler brand colours than the Tailwind defaults. White text keeps at least 4.5:1 on each of them. */
+@theme {
+  --color-indigo-500: #6463ec;
+  --color-indigo-600: #5a55e3;
+  --color-emerald-600: #0a8460;
+}
+
 /* Field captions remain readable independently of muted helper-text rules. */
 [data-transaction-form] label { color: #e4e4e7; }
 html[data-theme='light'] [data-transaction-form] label,
@@ -214,7 +221,7 @@ html[data-theme='light'] .text-zinc-600 {
 }
 html[data-theme='light'] .text-indigo-300,
 html[data-theme='light'] .text-indigo-400 {
-  color: #4338ca !important;
+  color: #4640cf !important;
 }
 html[data-theme='light'] .text-blue-300,
 html[data-theme='light'] .text-blue-400 {
@@ -229,6 +236,7 @@ html[data-theme='light'] .text-emerald-400 {
   color: #047857 !important;
 }
 html[data-theme='light'] .text-amber-200,
+html[data-theme='light'] .text-amber-400\/90,
 html[data-theme='light'] .text-amber-300,
 html[data-theme='light'] .text-amber-400 {
   color: #92400e !important;
@@ -419,10 +427,18 @@ html[data-theme='light'] ::-webkit-scrollbar-thumb {
 }
 
 /* Simple mode: one accent surface; its text stays light in both themes. */
-.simple-hero { background: linear-gradient(135deg, #4f46e5, #4338ca); color: #fff; }
+.simple-hero { background: linear-gradient(135deg, #6865ee, #514bd8); color: #fff; }
 .simple-hero-track { background: #ffffff40; }
 .simple-hero-fill { background: #fff; }
-.simple-hero-primary { background: #fff; color: #3730a3; }
+.simple-hero-primary { background: #fff; color: #3d37b4; }
 .simple-hero-primary:hover { background: #eef2ff; }
 .simple-hero-secondary { background: #ffffff26; color: #fff; }
 .simple-hero-secondary:hover { background: #ffffff3d; }
+
+/* The open tab is solid, without a glow. */
+.nav-tab-active { background: var(--color-indigo-600); color: #fff; }
+.nav-tab-active.nav-tab-amber { background: #f7b538; color: #2b1a02; }
+
+/* Coloured glows look heavy on white. */
+html[data-theme='light'] :is([class*='shadow-indigo-'], [class*='shadow-emerald-'], [class*='shadow-amber-']) { box-shadow: 0 1px 3px rgb(24 24 27 / 12%); }
+button.bg-emerald-600:hover:not(:disabled) { background-color: #087352; }

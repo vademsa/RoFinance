@@ -38,8 +38,8 @@ html[data-theme='light'] .character-feature {
 .character-heading-row p { font-size: 13px; margin-top: 6px; max-width: 650px; }
 .character-button { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 7px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--char-border); background: var(--char-panel); color: var(--char-text); font-size: 12px; font-weight: 700; }
 .character-button:hover { border-color: #818cf8; }
-.character-feature .character-button-primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
-.character-feature .character-button-primary:hover { background: #4338ca; }
+.character-feature .character-button-primary { background: var(--color-indigo-600); border-color: var(--color-indigo-600); color: #fff; }
+.character-feature .character-button-primary:hover { background: var(--color-indigo-500); }
 .character-layout { display: grid; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); gap: 24px; align-items: start; }
 .character-card { border: 1px solid var(--char-border); border-radius: 18px; background: var(--char-panel); padding: 16px; min-width: 0; }
 .character-card h2 { font-weight: 800; font-size: 15px; }

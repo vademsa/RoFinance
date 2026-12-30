@@ -132,7 +132,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setActiveTab('jars')}
               className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                 activeTab === 'jars'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                  ? 'nav-tab-active'
                   : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
               }`}
             >
@@ -142,7 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setActiveTab('transactions')}
               className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                 activeTab === 'transactions'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                  ? 'nav-tab-active'
                   : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
               }`}
             >
@@ -152,7 +152,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setActiveTab('crypto')}
               className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5 ${
                 activeTab === 'crypto'
-                  ? 'bg-amber-500 text-zinc-950 font-bold shadow-md shadow-amber-500/20'
+                  ? 'nav-tab-active nav-tab-amber font-bold'
                   : 'text-amber-400/90 hover:text-amber-300 hover:bg-zinc-800/60'
               }`}
             >
@@ -163,7 +163,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               onClick={() => setActiveTab('analytics')}
               className={`px-4 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center space-x-1.5 ${
                 activeTab === 'analytics'
-                  ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/20'
+                  ? 'nav-tab-active'
                   : 'text-zinc-400 hover:text-white hover:bg-zinc-800/60'
               }`}
             >
@@ -244,14 +244,14 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>, document.body) : <div className={`lg:hidden grid ${isSimple ? 'grid-cols-3 text-xs' : 'grid-cols-4 text-[10px]'} gap-1 py-1.5 my-2 bg-[#121214] rounded-2xl border border-zinc-800 font-medium px-1.5`}>
           <button
             onClick={() => setActiveTab('jars')}
-            className={`py-1.5 px-1 rounded-lg ${activeTab === 'jars' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400'}`}
+            className={`py-1.5 px-1 rounded-lg ${activeTab === 'jars' ? 'nav-tab-active font-bold' : 'text-zinc-400'}`}
           >
             <span data-no-translate="true">{preferences.language === 'en' ? 'Overview' : 'Tổng quan'}</span>
           </button>
           <button
             onClick={() => setActiveTab('transactions')}
             className={`py-1.5 px-1 rounded-lg ${
-              activeTab === 'transactions' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400'
+              activeTab === 'transactions' ? 'nav-tab-active font-bold' : 'text-zinc-400'
             }`}
           >
             <span data-no-translate="true">{preferences.language === 'en' ? 'Transactions' : 'Giao dịch'}</span>
@@ -259,7 +259,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           {!isSimple && <button
             onClick={() => setActiveTab('crypto')}
             className={`py-1.5 px-1 rounded-lg ${
-              activeTab === 'crypto' ? 'bg-amber-500 text-zinc-950 font-bold' : 'text-amber-400'
+              activeTab === 'crypto' ? 'nav-tab-active nav-tab-amber font-bold' : 'text-amber-400'
             }`}
           >
             Đầu Tư
@@ -267,7 +267,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <button
             onClick={() => setActiveTab('analytics')}
             className={`py-1.5 px-1 rounded-lg ${
-              activeTab === 'analytics' ? 'bg-indigo-600 text-white font-bold' : 'text-zinc-400'
+              activeTab === 'analytics' ? 'nav-tab-active font-bold' : 'text-zinc-400'
             }`}
           >
             Thống Kê

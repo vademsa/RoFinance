@@ -108,11 +108,11 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
     </div>
 
     <section aria-label={t('Tóm tắt chu kỳ', 'Cycle summary')} className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-      <div data-ui="remaining-budget-card" className={card + ' col-span-2 border-indigo-500/40 p-4 sm:p-5'}>
+      <div data-ui="remaining-budget-card" className={card + ' relative col-span-2 border-indigo-500/40 p-4 transition-colors hover:border-indigo-500/70 sm:p-5'}>
         <p className="flex items-center gap-2 text-sm font-semibold text-zinc-200"><Wallet size={18} className="shrink-0 text-indigo-300" aria-hidden="true"/>{t('Hạn mức hũ còn lại', 'Remaining jar budget')}</p>
         <p className="mt-2 break-words font-mono text-3xl font-black leading-tight tracking-tight text-white sm:text-4xl" data-metric="budget">{isAmountsHidden ? formatVND(0, true) : remaining === null ? '—' : formatVND(remaining)}</p>
         <p className="mt-2 text-xs leading-relaxed text-zinc-400">{remaining === null ? t('Chưa có ảnh chụp hạn mức của chu kỳ này.', 'No saved budget snapshot for this cycle.') : t('Hạn mức chi tiêu của các hũ trong kỳ · không phải số dư ngân hàng.', 'Jar spending limits for this cycle · not your bank balance.')}</p>
-        <button type="button" className={button + ' mt-3 w-full border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-500 sm:w-auto'} onClick={() => onManageJars()}>{t('Quản lý hũ', 'Manage jars')}<ChevronRight size={16} aria-hidden="true"/></button>
+        <button type="button" className={button + ' mt-3 w-full border-indigo-500 bg-indigo-600 text-white after:absolute after:inset-0 after:rounded-2xl hover:bg-indigo-500 sm:w-auto'} onClick={() => onManageJars()}>{t('Quản lý hũ', 'Manage jars')}<ChevronRight size={16} aria-hidden="true"/></button>
       </div>
       <button type="button" onClick={onManageAccounts} data-ui="account-balance-card" className={card + ' col-span-2 flex min-h-24 w-full cursor-pointer items-center gap-3 p-4 text-left transition-colors hover:border-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:p-5'}>
         <span className="min-w-0 flex-1"><span className="flex items-center gap-2 text-xs font-semibold text-zinc-200"><Building2 size={16} className="shrink-0 text-indigo-300" aria-hidden="true"/>{t('Số dư tất cả tài khoản hiện tại', 'Current balance of all accounts')}</span>
