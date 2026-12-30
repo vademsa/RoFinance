@@ -1,5 +1,6 @@
 import type { BankAccount, Jar, Transaction } from '../src/types';
 import type { AnalyticsCycle } from '../src/utils/analytics';
+import { Browser } from '@capacitor/browser';
 import { Preferences } from '@capacitor/preferences';
 import type { CharacterReceiptStorage } from '../shared/characterReceipt';
 
@@ -17,6 +18,13 @@ export const isNativeApp = true;
 export const supportsOAuth = false;
 export const supportsNativeGoogle = true;
 export const supportsReportExport = false;
+
+/** Google refuses to ask inside the app's own web view, so the phone's browser is shown over the app. */
+export const openGooglePage = async (url: string) => {
+  await Browser.close().catch(() => undefined); // One left open would keep the new page from showing.
+  await Browser.open({ url, presentationStyle: 'popover' }); // A sheet on iPhone: the app behind it keeps running.
+};
+export const closeGooglePage = () => Browser.close().catch(() => undefined);
 
 export async function loadLegacyData() {
   // A native WebView must never import financial records from browser storage.

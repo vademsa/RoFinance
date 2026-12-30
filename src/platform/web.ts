@@ -11,6 +11,10 @@ export const supportsOAuth = true;
 export const supportsNativeGoogle = false;
 export const supportsReportExport = true;
 
+/** Google's permission page replaces this one and returns here by itself. */
+export const openGooglePage = async (url: string) => { window.location.assign(url); };
+export const closeGooglePage = async () => {};
+
 export const apiFetch = (path: string, init?: RequestInit) => fetch(path, init);
 
 export const characterReceiptStorage: CharacterReceiptStorage = {

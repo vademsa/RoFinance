@@ -20,7 +20,7 @@ export function createStorageRouter(storage: FinanceStorage, authenticate: Reque
     }
   };
   router.use(authenticate);
-  router.use(rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: (req) => req.authUserId!, message: { error: 'Thao tác quá nhanh. Thử lại sau một phút.' } }));
+  router.use(rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: 'draft-8', legacyHeaders: false, keyGenerator: (req) => req.authUserId!, message: { error: 'Thao tác quá nhanh. Thử lại sau một phút.' } }));
   router.get('/', handle(async (req) => storage.status(req.authUserId!, await available())));
   router.get('/device-key', handle(async (req) => ({ key: storage.deviceKey(req.authUserId!) })));
   router.post('/google', handle(async (req) => {

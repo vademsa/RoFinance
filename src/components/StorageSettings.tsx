@@ -3,6 +3,7 @@ import { Check, Download, ExternalLink } from 'lucide-react';
 import { isSheetErrorCode, needsOwnerAction, sheetMessage, type SheetErrorCode, type StorageStatus } from '../../shared/financeStorage';
 import type { DeviceCopy } from '../lib/deviceCopy';
 import type { BooksState } from '../lib/accountBooks';
+import { closeGooglePage, openGooglePage } from '@platform';
 import { storageApi } from '../lib/storageApi';
 import { Dialog } from './BankNotices';
 
@@ -52,23 +53,24 @@ export function StorageSettings({ language, result, conflict, getCopy, getUnsync
     if (status?.mode === 'app') await onBeforeConnect();
     const next = await storageApi.authorize(language);
     setAttempt(next.attempt || null);
-    window.location.assign(next.url); // The phone app hands outside addresses to the phone's browser.
+    await openGooglePage(next.url);
   });
   useEffect(() => {
     if (!attempt) return;
     let active = true, asking = false;
     const check = async () => {
-      if (asking || document.visibilityState !== 'visible') return;
+      if (asking) return; // Also while covered by the browser, so that it can be closed.
       asking = true;
       try {
         const result = await storageApi.outcome(attempt);
         if (!active || !result) return;
         setAttempt(null);
+        await closeGooglePage();
         if (result === 'connected') await onConnected();
         else setError(isSheetErrorCode(result) ? sheetMessage(result, language) : t('Chưa kết nối được.', 'Could not connect.'));
       } catch { /* Offline while switching apps; asked again shortly. */ } finally { asking = false; }
     };
-    const timer = window.setInterval(() => void check(), 3000);
+    const timer = window.setInterval(() => void check(), 2000);
     document.addEventListener('visibilitychange', check);
     return () => { active = false; window.clearInterval(timer); document.removeEventListener('visibilitychange', check); };
   }, [attempt]);
@@ -83,7 +85,7 @@ export function StorageSettings({ language, result, conflict, getCopy, getUnsync
   };
   const sheet = status?.mode === 'sheet';
   const connectButton = <>
-    {attempt && <p role="status" className="text-sm leading-relaxed text-zinc-300">{t('Hoàn tất trong trình duyệt vừa mở, rồi quay lại app này.', 'Finish in the browser that just opened, then come back to this app.')}</p>}
+    {attempt && <p role="status" className="text-sm leading-relaxed text-zinc-300">{t('Hãy trả lời trên trang Google vừa mở. Xong là app tự tiếp tục.', 'Answer on the Google page that just opened. The app continues by itself.')}</p>}
     <button type="button" disabled={busy} className={primary + ' w-full'} onClick={() => void connect()}>{busy ? t('Đang mở Google…', 'Opening Google…') : attempt ? t('Mở lại trang Google', 'Open the Google page again') : sheet ? t('Kết nối lại Google', 'Reconnect Google') : t('Chuyển sang Google Sheet', 'Move to Google Sheets')}</button></>;
   return <Dialog title={t('Nơi lưu dữ liệu', 'Where data is kept')} closeLabel={t('Đóng', 'Close')} onClose={onClose}>
     {!status && !error && <p role="status" className="mt-4 text-sm text-zinc-400">{t('Đang tải…', 'Loading…')}</p>}

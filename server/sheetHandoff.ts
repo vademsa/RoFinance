@@ -89,7 +89,7 @@ export function createSheetBrowserRouter(handoff: SheetHandoff, googleUrl: (stat
     const language: Language = req.query.lang === 'en' ? 'en' : 'vi', en = language === 'en';
     const code = isSheetErrorCode(req.query.result) ? req.query.result : null;
     if (!code && req.query.result !== 'connected') { res.status(400).send(expired); return; }
-    const back = en ? 'Go back to the RoFinance app to continue.' : 'Hãy quay lại app RoFinance để tiếp tục.';
+    const back = en ? 'The RoFinance app continues by itself. If this page stays open, close it.' : 'App RoFinance sẽ tự tiếp tục. Nếu trang này không tự đóng, bạn hãy đóng nó.';
     res.send(code ? page(language, en ? 'Not connected' : 'Chưa kết nối được', `<p>${escape(sheetMessage(code, language))}</p><p>${back}</p>`)
       : page(language, en ? 'Google Sheets is connected' : 'Đã kết nối Google Sheet', `<p>${back}</p>`));
   });

@@ -136,7 +136,7 @@ test('the phone app waits for the browser, explains a refusal, then confirms the
   await page.goto('/');
   const dialog = await openSettings(page);
   await dialog.getByRole('button', { name: 'Chuyển sang Google Sheet' }).click();
-  await expect(dialog.getByText('Hoàn tất trong trình duyệt vừa mở, rồi quay lại app này.')).toBeVisible();
+  await expect(dialog.getByText('Hãy trả lời trên trang Google vừa mở. Xong là app tự tiếp tục.')).toBeVisible();
   await page.screenshot({ path: info.outputPath('waiting.png') });
   result = 'SHEET_DENIED';
   await expect(dialog.getByRole('alert')).toContainText('chưa cho phép');
