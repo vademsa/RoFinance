@@ -1,3 +1,4 @@
+import { AI_ENABLED } from '../../shared/features';
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import * as XLSX from 'xlsx';
@@ -91,6 +92,7 @@ test('temporary selection/grouping preserves all financial data, original detail
 });
 
 test('AI only receives names, requires approval and rejects forged group members without changing saved data', async ({ page }, info) => {
+  test.skip(!AI_ENABLED, 'AI is turned off for now');
   const vi = info.project.name === 'phone-light';
   const { fixture, expenses, writes, original } = await setup(page, vi);
   let forged = false; let calls = 0;
@@ -124,6 +126,7 @@ test('AI only receives names, requires approval and rejects forged group members
 });
 
 test('changing the selection cancels pending AI and stale responses cannot replace the user draft', async ({ page }, info) => {
+  test.skip(!AI_ENABLED, 'AI is turned off for now');
   const vi = info.project.name === 'phone-light';
   const { expenses, fixture, writes, original } = await setup(page, vi);
   let finish: (() => void) | undefined;

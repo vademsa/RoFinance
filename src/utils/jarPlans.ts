@@ -151,6 +151,7 @@ export function switchJarPlan(input: SwitchJarPlanInput) {
           description: restoredConfig.description,
         } : {}),
         percentage: config.percentage,
+        debtCut: undefined,
       };
     }
     const saved = config.snapshotJar || archivedByCode.get(config.code)
@@ -165,6 +166,7 @@ export function switchJarPlan(input: SwitchJarPlanInput) {
       ...saved,
       id,
       percentage: config.percentage,
+      debtCut: undefined,
       targetBudget: 0,
       currentSpent: 0,
       cycleAllocation: 0,

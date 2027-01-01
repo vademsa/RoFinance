@@ -1,6 +1,7 @@
 import type { MonthlyCycleSummary, Transaction } from '../types';
 import { getFinancialCycleStart, getNextFinancialCycleStart, parseLocalDate, toLocalDateKey } from './monthlyCycle';
 import { isLoanPrincipal } from '../../shared/lending';
+import { isReservedJar } from './simpleMode';
 
 export interface DashboardPeriod { id: string; start: string; end: string; isCurrent: boolean }
 export type DashboardScope = 'all' | 'jars' | 'outside';
@@ -60,6 +61,20 @@ export function getDashboardPeriods(transactions: Transaction[], summaries: Mont
   return periods.sort((a, b) => b.start.localeCompare(a.start));
 }
 
+/** Adds the cycles without any record, so that stepping back never jumps over one. */
+export function fillPeriodGaps(periods: DashboardPeriod[], resetDay: number): DashboardPeriod[] {
+  const shift = (date: string, days: number) => { const day = parseLocalDate(date)!; day.setDate(day.getDate() + days); return toLocalDateKey(day); };
+  const filled: DashboardPeriod[] = [];
+  for (const period of periods) { // Newest first.
+    for (let end = filled.length ? shift(filled[filled.length - 1].start, -1) : ''; end > period.end && filled.length < 600; end = shift(filled[filled.length - 1].start, -1)) {
+      const { start } = periodForDate(parseLocalDate(end)!, resetDay), from = start > period.end ? start : shift(period.end, 1);
+      filled.push({ id: from, start: from, end, isCurrent: false });
+    }
+    filled.push(period);
+  }
+  return filled;
+}
+
 export function isDashboardJarTransaction(tx: Transaction) {
   return Boolean(tx.jarId?.trim() || tx.allocations?.some(allocation => allocation.jarId?.trim()));
 }
@@ -101,12 +116,40 @@ export function getDashboardDays(transactions: Transaction[], period: DashboardP
   return days;
 }
 
-/** Monday-first, real neighboring dates; no hard-coded month alignment. */
-export function getDashboardCalendar(month: string): string[] {
-  const first = parseLocalDate(`${month}-01`);
-  if (!first || toLocalDateKey(first).slice(0, 7) !== month) return [];
-  const offset = (first.getDay() + 6) % 7;
-  const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-  return Array.from({ length: Math.ceil((offset + days) / 7) * 7 }, (_, index) =>
-    toLocalDateKey(new Date(first.getFullYear(), first.getMonth(), index - offset + 1)));
+/** The precision a calendar cell shows, so a colour never contradicts the number beside it. */
+export function roundForCell(amount: number) {
+  const step = amount >= 10_000_000 ? 1_000_000 : amount >= 1_000_000 ? 100_000 : amount >= 1000 ? 1000 : 1;
+  return Math.round(amount / step) * step;
+}
+
+/** What one day of a cycle may cost: the spending jars' money spread evenly, so it does not shift as the cycle goes on. */
+export function getDailyGuide(jars: { code: string; budget: number | null }[], period: Pick<DashboardPeriod, 'start' | 'end'>): number | null {
+  const spending = jars.filter(jar => !isReservedJar(jar.code));
+  const start = parseLocalDate(period.start), end = parseLocalDate(period.end);
+  if (!start || !end || spending.some(jar => jar.budget === null)) return null;
+  const days = Math.round((end.getTime() - start.getTime()) / 86_400_000) + 1;
+  const exact = spending.reduce((sum, jar) => sum + jar.budget!, 0) / days;
+  return exact > 0 ? Math.max(1, roundForCell(exact)) : null;
+}
+
+export type DayLevel = 'good' | 'over' | 'high' | 'plain';
+/** Only spending from the spending jars is judged: paying a debt or saving is not overspending. */
+export function getDayLevel(day: Pick<DashboardDay, 'transactions'>, guide: number | null, reservedJarIds: ReadonlySet<string>): DayLevel {
+  if (guide === null) return 'plain';
+  const everyday = (jarId?: string) => Boolean(jarId?.trim()) && !reservedJarIds.has(jarId!);
+  const spending = day.transactions.filter(tx => tx.type === 'expense' && !isSavingsContribution(tx) && !isLoanPrincipal(tx));
+  const level = (amount: number): DayLevel => amount <= 0 ? 'plain' : roundForCell(amount) <= guide ? 'good' : roundForCell(amount) <= guide * 2 ? 'over' : 'high';
+  const judged = level(spending.reduce((sum, tx) => sum + (tx.allocations?.length ? tx.allocations.reduce((part, item) => part + (everyday(item.jarId) ? item.amount : 0), 0) : everyday(tx.jarId) ? tx.amount : 0), 0));
+  // The cell shows all spending. A big debt payment next to a cheap lunch must not read "20tr, within guide".
+  return judged === level(spending.reduce((sum, tx) => sum + tx.amount, 0)) ? judged : 'plain';
+}
+
+/** Whole weeks, Monday first, that hold one cycle; null where a day belongs to another cycle. */
+export function getCycleGrid(period: Pick<DashboardPeriod, 'start' | 'end'>): (string | null)[] {
+  const start = parseLocalDate(period.start), end = parseLocalDate(period.end);
+  if (!start || !end || start > end) return [];
+  const cells: (string | null)[] = Array((start.getDay() + 6) % 7).fill(null);
+  for (const day = new Date(start); day <= end; day.setDate(day.getDate() + 1)) cells.push(toLocalDateKey(day));
+  while (cells.length % 7) cells.push(null);
+  return cells;
 }

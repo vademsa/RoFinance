@@ -289,6 +289,14 @@ test('keeps an unchanged legacy label but rejects it on a new transaction', () =
   assert.match(injected.error || '', /không hợp lệ/);
 });
 
+test('every offered theme can be saved', () => {
+  for (const theme of ['dark', 'light', 'mono', 'gold', 'system']) {
+    const result = validateAndNormalizeUserData({ ...baseData, preferences: { ...baseData.preferences, theme } });
+    assert.equal(result.error, undefined, theme);
+    assert.equal((result.value!.preferences as { theme: string }).theme, theme);
+  }
+});
+
 test('rejects values that bypass other option controls', () => {
   const invalidPreference = validateAndNormalizeUserData({
     ...baseData,
@@ -466,4 +474,21 @@ test('includes transferred plan money in the jar budget invariant', () => {
     jars: [{ ...transferredJar, targetBudget: 999_998 }],
   });
   assert.match(invalid.error || '', /không khớp/);
+});
+
+test('debt links are kept for jar and bank-only expenses, and impossible links are refused', () => {
+  const debt = { id: 'debt-1', name: 'Nợ', totalAmount: 1_000_000, remainingAmount: 850_000, monthlyPayment: 100_000, startMonth: '2026-08-01', endMonth: '2027-05-01', status: 'active', paidBefore: 0 };
+  const debtPayments = [{ debtId: debt.id, amount: 150_000 }];
+  for (const entry of [{ ...transaction, debtPayments }, { ...transaction, jarId: '', bankAccountId: account.id, debtPayments }, { ...transaction, debtPayments: [] }]) {
+    const result = validateAndNormalizeUserData({ ...baseData, debtItems: [debt], transactions: [entry] }, {});
+    assert.equal(result.error, undefined);
+    assert.deepEqual((result.value!.transactions as any[])[0].debtPayments, entry.debtPayments);
+  }
+  for (const bad of [{ debtPayments: [{ debtId: 'debt-1', amount: 150_001 }] }, { debtPayments: [{ debtId: 'debt-1', amount: -1 }] }, { debtPayments: 'x' },
+    { debtPayments: [...debtPayments.map((item) => ({ ...item, amount: 1 })), { debtId: 'debt-1', amount: 1 }] }]) {
+    assert.match(validateAndNormalizeUserData({ ...baseData, debtItems: [debt], transactions: [{ ...transaction, ...bad }] }, {}).error!, /khoản nợ/);
+  }
+  for (const bad of [{ paidBefore: -1 }, { paidBefore: '5' }, { paidAsOf: 'hôm nay' }, { settled: false }]) {
+    assert.match(validateAndNormalizeUserData({ ...baseData, debtItems: [{ ...debt, ...bad }] }, {}).error!, /khoản nợ/);
+  }
 });

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { sheetMessage, type SheetErrorCode } from '../shared/financeStorage';
+import { Pace } from './pace';
 import { contentRequests, gridSize, isCycleTabId, setupRequests, sheetTabs, tabColor, type SheetTab } from './sheetLayout';
 
 export const SHEET_SCOPE = 'https://www.googleapis.com/auth/drive.file';
@@ -10,6 +11,13 @@ export class SheetError extends Error {
 type Finance = Record<string, unknown>;
 const DATA_TAB = 900;
 const DATA_TITLE = '_RoFinance (không sửa)';
+const DRIVE = 'https://www.googleapis.com/drive/v3/files';
+const FOLDER_TYPE = 'application/vnd.google-apps.folder', SHEET_TYPE = 'application/vnd.google-apps.spreadsheet';
+const FOLDER_NAME = 'RoFinance – Sổ thu chi';
+// Notes on Drive files that only RoFinance can see.
+const OWNER_NOTE = 'rofinanceOwner', PLACED_NOTE = 'rofinancePlaced', FOLDER_NOTE = 'rofinanceFolder';
+// Google allows 300 reads and 300 writes a minute for the whole app; the rest is left for retries.
+const PER_MINUTE = 270, PATIENCE_MS = 12_000;
 const CHUNK = 40_000; // A Google cell holds at most 50,000 characters.
 /** Everything needed to rebuild the books, as plain ASCII text split over cells. */
 export function packFinance(data: Finance, revision: string, savedAt = new Date().toISOString()) {
@@ -35,7 +43,7 @@ export function unpackFinance(cells: unknown[]): { data: Finance; revision: stri
 
 const protect = (sheetId: number) => ({ addProtectedRange: { protectedRange: { range: { sheetId }, warningOnly: true, description: 'RoFinance tự ghi bảng này. Sửa ở đây không làm đổi dữ liệu trong app.' } } });
 const LEGACY_TABS = [101];
-const managed = (id: number) => id >= 102 && id <= 105 || LEGACY_TABS.includes(id) || isCycleTabId(id);
+const managed = (id: number) => id >= 102 && id <= 106 || LEGACY_TABS.includes(id) || isCycleTabId(id);
 const tabKey = (tabs: SheetTab[]) => JSON.stringify(tabs.map((tab) => [tab.id, tab.title, tab.current]));
 
 export function dataRequests(data: Finance, revision: string) {
@@ -72,6 +80,9 @@ export class GoogleSheets {
   private readonly access = new Map<string, { token: string; until: number }>();
   /** The tabs each file had after the last save, to skip asking Google again. */
   private readonly arranged = new Map<string, string>();
+  /** Files whose overview Google refused; their other tabs are still kept up to date. */
+  private readonly withoutOverview = new Set<string>();
+  private readonly pace = { read: new Pace(PER_MINUTE), write: new Pace(PER_MINUTE) };
   constructor(private readonly app: () => Promise<GoogleApp | undefined>, private readonly http: typeof fetch = (input, init) => fetch(input, init)) {}
 
   private async send(url: string, init: RequestInit = {}) {
@@ -106,16 +117,23 @@ export class GoogleSheets {
   }
 
   private async call<T>(refreshToken: string, url: string, init: RequestInit = {}): Promise<T> {
-    for (let attempt = 0; ; attempt++) {
+    const sheets = url.startsWith('https://sheets.googleapis.com/');
+    for (let attempt = 0, busy = 0; ; attempt++) {
       let access = this.access.get(refreshToken);
       if (!access || access.until < Date.now()) {
         const tokens = await this.token({ refresh_token: refreshToken, grant_type: 'refresh_token' });
         this.remember(refreshToken, tokens.access_token!, tokens.expires_in);
         access = this.access.get(refreshToken)!;
       }
+      const pace = (init.method || 'GET') === 'GET' || url.endsWith(':batchGetByDataFilter') ? this.pace.read : this.pace.write;
+      if (sheets && !await pace.turn(PATIENCE_MS)) throw new SheetError('SHEET_UNAVAILABLE');
       const response = await this.send(url, { ...init, headers: { ...(init.body ? { 'Content-Type': 'application/json' } : {}), Authorization: `Bearer ${access.token}` } });
       if (response.ok) return await response.json().catch(() => ({})) as T;
       if (response.status === 401 && attempt === 0) { this.access.delete(refreshToken); continue; }
+      if (response.status === 429 && busy < 3) { // Too many at once: wait a little, each for a different time.
+        await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** busy++ * (0.5 + Math.random())));
+        continue;
+      }
       const reason = JSON.stringify(await response.json().catch(() => ''));
       console.error('Google Sheets request failed:', response.status, /"status":"([A-Z_]+)"/.exec(reason)?.[1] || '', /Invalid requests\[\d+\]\.\w+/.exec(reason)?.[0] || '');
       if (response.status === 401 || /ACCESS_TOKEN_SCOPE_INSUFFICIENT/.test(reason)) throw new SheetError('SHEET_RECONNECT');
@@ -140,8 +158,8 @@ export class GoogleSheets {
   }
 
   /** One batch: Google applies all of it or none of it. */
-  async write(refreshToken: string, id: string, data: Finance, revision: string) {
-    const tabs = sheetTabs(data), key = tabKey(tabs), content = [...tabs.flatMap(contentRequests), ...dataRequests(data, revision)];
+  async write(refreshToken: string, id: string, data: Finance, revision: string): Promise<void> {
+    const tabs = sheetTabs(data).filter((tab) => !tab.custom || !this.withoutOverview.has(id)), key = tabKey(tabs), content = [...tabs.flatMap(contentRequests), ...dataRequests(data, revision)];
     const send = (requests: object[]) => this.post(refreshToken, `${this.book(id)}:batchUpdate`, { requests, includeSpreadsheetInResponse: false });
     const known = this.arranged.get(id) === key;
     this.arranged.delete(id);
@@ -158,6 +176,7 @@ export class GoogleSheets {
     catch (error) {
       // How the file looks must never stop the books themselves from being saved.
       refused(error);
+      if (!this.withoutOverview.has(id)) { this.withoutOverview.add(id); return this.write(refreshToken, id, data, revision); }
       await send(dataRequests(data, revision));
       return;
     }
@@ -171,6 +190,39 @@ export class GoogleSheets {
     return unpackFinance(result.valueRanges?.[0]?.valueRange?.values?.[0] || []);
   }
 
+  private async search(refreshToken: string, type: string, note: string, value: string) {
+    const q = `mimeType='${type}' and trashed=false and 'me' in owners and appProperties has { key='${note}' and value='${value}' }`;
+    const found = await this.call<{ files?: { id: string }[] }>(refreshToken, `${DRIVE}?${new URLSearchParams({ q, orderBy: 'modifiedTime desc', pageSize: '1', fields: 'files(id)' })}`);
+    return found.files?.[0]?.id;
+  }
+
+  /** The file this account used before, unless it was deleted or put in the trash. */
+  async find(refreshToken: string, owner: string) {
+    try {
+      const id = await this.search(refreshToken, SHEET_TYPE, OWNER_NOTE, owner);
+      if (id) this.arranged.delete(id); // Look at its tabs again: it may have changed since.
+      return id;
+    }
+    catch (error) {
+      if (error instanceof SheetError && error.code === 'SHEET_API_DISABLED') return undefined;
+      throw error; // Better to try again later than to leave another file behind.
+    }
+  }
+
+  /** Notes whose file this is and puts it in RoFinance's folder once; a file its owner moved later stays there. Best effort. */
+  async place(refreshToken: string, id: string, owner: string) {
+    const url = `${DRIVE}/${encodeURIComponent(id)}`;
+    try {
+      const file = await this.call<{ parents?: string[]; appProperties?: Record<string, string> }>(refreshToken, `${url}?fields=parents,appProperties`);
+      if (file.appProperties?.[OWNER_NOTE] !== owner) await this.change(refreshToken, url, { [OWNER_NOTE]: owner });
+      if (file.appProperties?.[PLACED_NOTE]) return;
+      const folder = await this.search(refreshToken, FOLDER_TYPE, FOLDER_NOTE, 'books')
+        || (await this.post<{ id: string }>(refreshToken, `${DRIVE}?fields=id`, { name: FOLDER_NAME, mimeType: FOLDER_TYPE, appProperties: { [FOLDER_NOTE]: 'books' } })).id;
+      await this.change(refreshToken, `${url}?${new URLSearchParams({ addParents: folder, ...(file.parents?.length ? { removeParents: file.parents.join(',') } : {}) })}`, { [PLACED_NOTE]: '1' });
+    } catch { /* The books are safe wherever the file is. */ }
+  }
+  private change(refreshToken: string, url: string, appProperties: Record<string, string>) { return this.call(refreshToken, url, { method: 'PATCH', body: JSON.stringify({ appProperties }) }); }
+
   /** Best effort: works only when the Drive API is enabled too. */
   async trashed(refreshToken: string, id: string) {
     return this.call<{ trashed?: boolean }>(refreshToken, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?fields=trashed`)
@@ -179,8 +231,5 @@ export class GoogleSheets {
   async discard(refreshToken: string, id: string) {
     await this.call(refreshToken, `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => undefined);
   }
-  async revoke(refreshToken: string) {
-    this.access.delete(refreshToken);
-    await this.send('https://oauth2.googleapis.com/revoke', { method: 'POST', body: new URLSearchParams({ token: refreshToken }) }).catch(() => undefined);
-  }
+  forget(refreshToken: string) { this.access.delete(refreshToken); }
 }

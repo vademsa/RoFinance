@@ -22,7 +22,7 @@ import {
 import { BankAccount, Jar, Transaction, SafetyInvestment } from '../types';
 import { SafetyFundSummary } from './SafetyFundSummary';
 import { formatVND } from '../utils/formatters';
-import { getDisplayCurrencyCode } from '../lib/preferences';
+import { getDisplayCurrencyCode, getRuntimePreferences } from '../lib/preferences';
 import { CurrencyInput } from './CurrencyInput';
 import { BANK_OPTIONS } from '../constants/defaultData';
 import { ReceiveQRModal } from './ReceiveQRModal';
@@ -46,6 +46,8 @@ interface JarManagementProps {
   onOpenTransactionModal: (defaultJarId?: string) => void;
   onUpdateJar: (updatedJar: Jar) => Promise<void>;
   onOpenDebtModal?: () => void;
+  /** Above zero when the debt jar cannot cover this month's payments. */
+  debtJarGap?: number;
   isAmountsHidden?: boolean;
   onToggleHideAmounts: () => void;
   onOpenJarPlanSelector: () => void;
@@ -62,6 +64,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
   onOpenTransactionModal,
   onUpdateJar,
   onOpenDebtModal,
+  debtJarGap = 0,
   isAmountsHidden = false,
   onToggleHideAmounts,
   onOpenJarPlanSelector,
@@ -124,7 +127,7 @@ export const JarManagement: React.FC<JarManagementProps> = ({
   return (
     <div className="space-y-5 sm:space-y-8">
       {/* Financial Health Summary Bento Card */}
-      <div className="bg-[#121214] border border-zinc-800 rounded-2xl sm:rounded-[32px] p-4 sm:p-8 text-white shadow-2xl relative overflow-hidden">
+      <div className="look-feature bg-[#121214] border border-zinc-800 rounded-2xl sm:rounded-[32px] p-4 sm:p-8 text-white shadow-2xl relative overflow-hidden">
         <div className="absolute -right-16 -bottom-16 w-80 h-80 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute left-1/3 -top-20 w-60 h-60 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -249,10 +252,15 @@ export const JarManagement: React.FC<JarManagementProps> = ({
             className="px-4 py-2 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 rounded-2xl text-xs font-bold transition-all flex min-h-11 items-center justify-center space-x-1.5 shrink-0"
           >
             <CreditCard className="w-4 h-4 text-rose-400" />
-            <span>Tự Tính % Hũ DEBT & Quản Lý Nợ</span>
+            <span>Quản lý nợ</span>
           </button>
         )}
       </div>
+
+      {debtJarGap > 0 && onOpenDebtModal && <button type="button" data-no-translate="true" data-debt-short onClick={onOpenDebtModal}
+        className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-left text-sm font-semibold text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500">
+        <span>{getRuntimePreferences().language === 'en' ? `The debt jar is short by ${formatVND(debtJarGap, isAmountsHidden)} a month.` : `Hũ Trả nợ đang thiếu ${formatVND(debtJarGap, isAmountsHidden)} mỗi tháng.`}</span>
+        <span className="shrink-0 font-bold underline underline-offset-4">{getRuntimePreferences().language === 'en' ? 'Fix' : 'Chia lại hũ'}</span></button>}
 
       {/* Financial jars Bento grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-6">
@@ -395,23 +403,23 @@ export const JarManagement: React.FC<JarManagementProps> = ({
                   className="flex-1 min-h-11 py-2.5 px-3 bg-[#1c1c20] hover:bg-zinc-800 text-zinc-200 font-bold text-xs rounded-xl transition-all border border-zinc-800 flex items-center justify-center space-x-1.5 min-w-[100px]"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Ghi Chi Tiêu</span>
+                  <span className="whitespace-nowrap">Ghi Chi Tiêu</span>
                 </button>
                 {jar.code === 'SAFE' && <SafetyFundSummary investments={safetyInvestments} onUpdate={onUpdateSafetyInvestment} hidden={isAmountsHidden} />}
                 {jar.code === 'DEBT' && onOpenDebtModal ? (
                   <button
                     onClick={onOpenDebtModal}
-                    className="py-2.5 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold text-xs rounded-xl transition-all flex items-center justify-center space-x-1.5"
-                    title="Tự động tính % theo danh sách khoản nợ"
+                    className="min-h-11 flex-1 whitespace-nowrap py-2.5 px-3 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 font-bold text-xs rounded-xl transition-all flex items-center justify-center space-x-1.5"
+                    title="Xem khoản nợ"
                   >
                     <CreditCard className="w-3.5 h-3.5 text-rose-400" />
-                    <span>Tự Tính % DEBT</span>
+                    <span>Xem khoản nợ</span>
                   </button>
                 ) : null}
                 {canCreateVietQR(jar.bankCode, jar.accountNumber) && <button
                   type="button"
                   onClick={() => setReceivingJar(jar)}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2.5 text-xs font-bold text-indigo-300 transition-colors hover:bg-indigo-500/20"
+                  className="inline-flex min-h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2.5 text-xs font-bold text-indigo-300 transition-colors hover:bg-indigo-500/20"
                   title="Tạo QR nhận tiền vào hũ"
                 ><QrCode className="h-3.5 w-3.5" /><span>QR nhận tiền</span></button>}
               </div>

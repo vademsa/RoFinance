@@ -34,10 +34,13 @@ test('personal spending chooses a real account independently; reallocating budge
   await page.getByRole('button', { name: 'Update Income', exact: true }).click();
   await dialog.locator('#salary-entry-mode').selectOption('budget');
   await dialog.locator('#salary-income-amount').fill('20000000');
+  const allocatorOpen = await page.evaluate(() => JSON.stringify(window.history.state));
   await dialog.getByRole('button', { name: /Apply.*Allocation|Áp Dụng Phân Bổ/i }).click();
   await expect.poll(() => fixture.finance().monthlyIncome).toBe(20000000);
   expect(fixture.finance().bankAccounts.find(a => a.id === 'bank-personal')?.balance).toBe(7000000);
   expect(fixture.finance().bankAccounts.find(a => a.id === 'bank-trade')?.balance).toBe(2800000);
+  // Closing the allocator steps back in history a moment later; a reload in the middle of that is aborted.
+  await page.waitForFunction(open => JSON.stringify(window.history.state) !== open, allocatorOpen);
   await page.reload(); await page.getByRole('button', { name: 'Transactions', exact: true }).click();
   await page.getByRole('row').filter({ hasText: 'Personal paid from trade account' }).getByRole('button').first().click();
   await expect(dialog.locator('#transaction-payment-method')).toHaveValue('bank-trade');

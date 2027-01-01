@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Sparkles, X } from 'lucide-react';
 import { apiFetch } from '@platform';
 import type { Jar } from '../types';
+import { AI_ENABLED } from '../../shared/features';
 import { formatVND } from '../utils/formatters';
 import { getRuntimePreferences } from '../lib/preferences';
 import { localizeText } from './TranslationLayer';
@@ -103,7 +104,7 @@ export function DebtAllocationPreview({ currentJars, draftJars, editableCodes, i
         {reason && <p role="status" className="rounded-xl border border-purple-500/30 bg-purple-500/5 p-3 text-xs leading-relaxed text-zinc-300">{reason}</p>}
         {error && <p role="alert" className="text-xs text-rose-300">{error}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3"><span className="text-xs font-bold text-emerald-400">{t('Tổng đề xuất: 100%', 'Proposed total: 100%')}</span>
-          <button type="button" onClick={requestAI} disabled={!aiInput || stale || loading} className={`${button} flex items-center gap-2`}><Sparkles className={`h-4 w-4 text-purple-400 ${loading ? 'animate-pulse' : ''}`} />{loading ? t('AI đang phân tích...', 'AI is analyzing...') : t('Nhờ AI đề xuất', 'Ask AI to suggest')}</button></div>
+          {AI_ENABLED && <button type="button" onClick={requestAI} disabled={!aiInput || stale || loading} className={`${button} flex items-center gap-2`}><Sparkles className={`h-4 w-4 text-purple-400 ${loading ? 'animate-pulse' : ''}`} />{loading ? t('AI đang phân tích...', 'AI is analyzing...') : t('Nhờ AI đề xuất', 'Ask AI to suggest')}</button>}</div>
         <p className="text-[11px] leading-relaxed text-zinc-400">{t('Chỉ cập nhật tỷ lệ và hạn mức kỳ hiện tại. Giữ nguyên dư chuyển tiếp, chi tiêu đã ghi, số dư ngân hàng và các chu kỳ cũ. AI chỉ nhận mã hũ và tỷ lệ.', 'Only rates and current-cycle limits change. Carryovers, recorded spending, bank balances and previous cycles stay intact. AI only receives jar codes and percentages.')}</p>
       </div>
       <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-zinc-800 p-4">

@@ -1,9 +1,16 @@
 import { loadLocalDatabase } from '../lib/localDb';
 import { exportToExcel, exportToPDFPrint } from '../utils/exporter';
 import type { CharacterReceiptStorage } from '../../shared/characterReceipt';
+import type { OfflineBooks } from '../lib/accountBooks';
+import type { PhoneNotices } from '../lib/phoneNotices';
+import type { PhonePayments } from '../lib/phonePayments';
 
 export { authApi, dataApi } from '../lib/api';
 export type { AuthUser } from '../lib/api';
+/** Only the phone app opens without a network and shows notifications. */
+export const phoneNotices: PhoneNotices | null = null;
+export const phonePayments: PhonePayments | null = null;
+export const offlineBooks: OfflineBooks | null = null;
 export { exportToExcel, exportToPDFPrint };
 
 export const isNativeApp = false;

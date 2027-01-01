@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import { GoogleSheets, packFinance, unpackFinance } from '../../server/googleSheets';
 import { fakeGoogle } from './fakeGoogle';
 
@@ -8,6 +8,8 @@ const finance = { jars: [{ id: 'j', name: 'Thiết yếu', targetBudget: 100, cu
     { id: '2', type: 'income', amount: 5, jarId: '', category: 'Khác', date: '2026-12-08T20:00:00.000Z', description: '🍜 bún' }] };
 const code = (expected: string) => (error: any) => error.code === expected;
 const setup = () => { const google = fakeGoogle(); return { ...google, sheets: new GoogleSheets(async () => ({ clientId: 'c', clientSecret: 's' }), google.http) }; };
+
+mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 27, 5) }); // The tabs depend on today's date.
 
 test('books survive packing exactly and any change to the data tab is noticed', () => {
   const large = { ...finance, transactions: Array.from({ length: 3000 }, (_, i) => ({ ...finance.transactions[1], id: String(i), description: `Phở 🍜 "${i}"\n\u2028\ud800` })) };
@@ -41,7 +43,7 @@ test('a sheet is created, written, read, and repaired when a readable tab was de
   await sheets.write('refresh', id, { ...finance, preferences: { monthlyResetDay: 25 } }, '6');
   assert.ok(!state.files.get(id)!.has(20261201) && state.files.get(id)!.has(20261125) && state.files.get(id)!.has(7));
   const cycleIds = [...state.files.get(id)!.keys()].filter((key) => key > 10_000_000);
-  assert.deepEqual([...state.files.get(id)!.keys()].slice(0, cycleIds.length), [...cycleIds].sort((a, b) => b - a));
+  assert.deepEqual([...state.files.get(id)!.keys()].slice(1, 1 + cycleIds.length), [...cycleIds].sort((a, b) => b - a));
   assert.equal((await sheets.read('refresh', id)).revision, '6');
   assert.equal(state.calls.filter((call) => call === 'POST /token').length, 1); // The permission is reused.
 });
@@ -51,7 +53,7 @@ test('a file from the first layout is upgraded, and a refused layout never block
   const id = await sheets.create('refresh'), book = state.files.get(id)!;
   for (const [key, title] of [[101, 'Giao dịch'], [102, 'Hũ'], [103, 'Tài khoản'], [104, 'Chu kỳ'], [105, 'Khoản nợ']] as const) book.set(key, { title, rowCount: 50, columnCount: 4, cells: [] });
   await sheets.write('refresh', id, finance, '2');
-  assert.deepEqual([...state.files.get(id)!.values()].map((tab) => tab.title), ['Tháng 12/2026', 'Hũ', 'Tài khoản', 'Chu kỳ', 'Khoản nợ', '_RoFinance (không sửa)']);
+  assert.deepEqual([...state.files.get(id)!.values()].map((tab) => tab.title), ['Tổng quan', 'Tháng 12/2026', 'Hũ', 'Tài khoản', 'Chu kỳ', 'Khoản nợ', '_RoFinance (không sửa)']);
   state.refuseLooks = true;
   await sheets.write('refresh', id, { ...finance, monthlyIncome: 5 }, '3');
   assert.deepEqual(await sheets.read('refresh', id), { data: { ...finance, monthlyIncome: 5 }, revision: '3' });
@@ -66,4 +68,13 @@ test('each Google failure is told apart', async () => {
   state.down = true; await assert.rejects(sheets.read('refresh', id), code('SHEET_UNAVAILABLE')); state.down = false;
   state.revoked = true; await assert.rejects(sheets.read('refresh', id), code('SHEET_RECONNECT')); state.revoked = false;
   state.scope = 'openid email'; await assert.rejects(sheets.grant('code', 'https://x'), code('SHEET_DENIED'));
+});
+
+test('a refused overview never costs the other tabs', async () => {
+  const { sheets, state } = setup(), id = await sheets.create('refresh');
+  state.refuseChart = true;
+  await sheets.write('refresh', id, finance, '2'); await sheets.write('refresh', id, finance, '3');
+  const titles = [...state.files.get(id)!.values()].map((tab) => tab.title);
+  assert.ok(!titles.includes('Tổng quan') && titles.includes('Hũ') && titles.includes('Tháng 12/2026'));
+  assert.equal((await sheets.read('refresh', id)).revision, '3');
 });

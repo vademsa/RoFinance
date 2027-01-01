@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, PiggyBank } from 'lucide-react';
 import type { SafetyInvestment } from '../types';
 import { getRuntimePreferences } from '../lib/preferences';
 import { formatVND } from '../utils/formatters';
@@ -11,10 +11,11 @@ export function SafetyFundSummary({ investments, onUpdate, hidden }: {
   const t = (vi: string, english: string) => en ? english : vi;
   const amount = (group: SafetyInvestment[]) => formatVND(group.reduce((sum, item) => sum + getSafetyInvestmentRemaining(item), 0), hidden);
   const selected = investments.filter(item => item.includedInSafetyFund);
-  // One button-sized line, so this jar stays as tall as its neighbours until it is opened.
-  return <details data-no-translate="true" data-safety-fund-summary className="group/savings min-w-0 flex-1 rounded-xl border border-cyan-500/30 bg-cyan-500/10 open:basis-full">
-    <summary className="flex min-h-[2.625rem] cursor-pointer list-none items-center justify-between gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 max-sm:min-h-11 [&::-webkit-details-marker]:hidden">
-      <span className="min-w-0 leading-tight">{t('Tiết kiệm', 'Savings')} <span data-safety-fund-total className="block break-words font-mono text-xs font-black text-white">{formatVND(getSafetyFundPrincipal(investments), hidden)}</span></span>
+  // A row of its own: sharing one with the jar's buttons used to break the amount in two.
+  return <details data-no-translate="true" data-safety-fund-summary className="group/savings order-last min-w-0 basis-full rounded-xl border border-cyan-500/30 bg-cyan-500/10">
+    <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-1.5 rounded-xl px-3 py-1 text-[11px] font-bold text-cyan-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500 [&::-webkit-details-marker]:hidden">
+      <span className="flex items-center gap-1.5 whitespace-nowrap text-xs"><PiggyBank className="h-4 w-4 shrink-0" aria-hidden="true"/>{t('Tiết kiệm', 'Savings')}</span>
+      <span data-safety-fund-total className="ml-auto whitespace-nowrap pl-2 text-sm font-black tabular-nums text-white">{formatVND(getSafetyFundPrincipal(investments), hidden)}</span>
       <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open/savings:rotate-180" aria-hidden="true"/>
     </summary>
     <div className="border-t border-cyan-500/20 px-3 py-2">

@@ -1,3 +1,4 @@
+import type { SheetErrorCode } from '../../shared/financeStorage';
 import type { LocalAppData } from './localDb';
 
 export interface AuthUser {
@@ -53,7 +54,7 @@ export const authApi = {
 export const dataApi = {
   revision: (ownerId: string) => dataRevisions.get(ownerId),
   load: async (ownerId: string) => {
-    const result = await request<{ data: Partial<LocalAppData> | null; revision: string; storage?: 'app' | 'sheet' }>('/api/data');
+    const result = await request<{ data: Partial<LocalAppData> | null; revision: string; storage?: 'app' | 'sheet'; problem?: SheetErrorCode }>('/api/data');
     if (typeof result.revision !== 'string' || !/^\d+$/.test(result.revision)) {
       throw new Error('Backend chưa hỗ trợ phiên bản dữ liệu mới. Vui lòng cập nhật server.');
     }
@@ -63,7 +64,7 @@ export const dataApi = {
   save: async (ownerId: string, data: Partial<LocalAppData>) => {
     const revision = dataRevisions.get(ownerId);
     if (revision === undefined) throw new Error('Cần tải dữ liệu từ server trước khi lưu');
-    const result = await request<{ success: true; revision: string; dailyRewardGranted?: boolean }>('/api/data', {
+    const result = await request<{ success: true; revision: string; dailyRewardGranted?: boolean; problem?: SheetErrorCode }>('/api/data', {
       method: 'PUT',
       headers: { 'If-Match': `"${revision}"` },
       body: JSON.stringify(data),

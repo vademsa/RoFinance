@@ -1,18 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigationState } from '../hooks/useNavigationState';
 import { isLoanPrincipal, loanTransactionLabel, loanDescription } from '../../shared/lending';
-import { ArrowDownLeft, ArrowUpRight, Building2, ChevronLeft, ChevronRight, HandCoins, Pencil, Plus, Wallet } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ArrowDownLeft, ArrowUpRight, Building2, ChevronLeft, ChevronRight, HandCoins, QrCode, Pencil, Plus, Wallet } from 'lucide-react';
+import { FlowChart } from './FlowChart';
 import type { BankAccount, Jar, MonthlyCycleSummary, Transaction, TransactionCategory, SafetyInvestment } from '../types';
 import { getSafetyFundPrincipal } from '../utils/safetyInvestments';
 import { buildAnalyticsCycles } from '../utils/analytics';
 import { deduplicateBankAccounts, getBankAccountBalance } from '../utils/bankAccounts';
-import { dashboardDate, getDashboardCalendar, getDashboardDays, getDashboardPeriods, getDashboardTransactions, isDashboardJarTransaction, isSavingsContribution, type DashboardScope } from '../utils/dashboard';
+import { fillPeriodGaps, getDashboardDays, getDashboardPeriods, getDashboardTransactions, isDashboardJarTransaction, isSavingsContribution, type DashboardScope } from '../utils/dashboard';
 import { parseLocalDate, toLocalDateKey } from '../utils/monthlyCycle';
 import { isReservedJar } from '../utils/simpleMode';
 import { formatDateVI, formatShortVND, formatVND } from '../utils/formatters';
 import { getRuntimePreferences } from '../lib/preferences';
 import { CategoryIcon } from './CategoryIcon';
+import { CycleCalendar } from './CycleCalendar';
 import { findTransactionCategory } from '../constants/categories';
 import { localizeText } from './TranslationLayer';
 
@@ -23,6 +24,8 @@ interface OverviewDashboardProps {
   isAmountsHidden: boolean; onManageJars: (jarId?: string) => void; onManageAccounts: () => void;
   onAddTransaction: (date: string, type: 'income' | 'expense') => void; onEditTransaction: (transaction: Transaction) => void;
   onRecordLoan?: (date: string) => void;
+  /** Phone app only. */
+  onPayByQr?: () => void;
 }
 
 const card = 'min-w-0 rounded-2xl border border-zinc-800 bg-[#121214]';
@@ -30,34 +33,28 @@ const button = 'inline-flex min-h-11 cursor-pointer items-center justify-center 
 const select = 'min-h-11 min-w-0 rounded-xl border border-zinc-700 bg-[#121214] px-3 py-2 text-base text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 sm:text-xs';
 const PAGE_SIZE = 5;
 
-/** Calendar cells are narrow: "1.20 triệu ₫" becomes "1.20tr". */
-const shortCell = (amount: number) => formatShortVND(amount).replace(/\s*₫$/, '').replace(' triệu', 'tr');
-
 export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccounts, summaries, monthlyIncome, resetDay, customCategories, safetyInvestments = [],
-  isAmountsHidden, onManageJars, onManageAccounts, onAddTransaction, onEditTransaction, onRecordLoan }: OverviewDashboardProps) {
+  isAmountsHidden, onManageJars, onManageAccounts, onAddTransaction, onEditTransaction, onRecordLoan, onPayByQr }: OverviewDashboardProps) {
   const language = getRuntimePreferences().language;
   const t = (vi: string, en: string) => language === 'en' ? en : vi;
   const today = toLocalDateKey(new Date());
   const [periodId, setPeriodId] = useNavigationState('dashboard.period', 'CURRENT', 'context');
   const [scope, setScope] = useNavigationState<DashboardScope>('dashboard.scope', 'all', 'context');
   const [account, setAccount] = useNavigationState('dashboard.account', 'ALL', 'context');
-  const [dayDraft, setDayDraft] = useNavigationState('dashboard.day', today, 'context');
-  const [monthDraft, setMonthDraft] = useNavigationState('dashboard.month', today.slice(0, 7), 'context');
+  const [dayDraft, setDayDraft] = useNavigationState('dashboard.day', '', 'context');
   const [pageDraft, setPageDraft] = useNavigationState('dashboard.page', { key: '', page: 0 }, 'context');
-  const periods = useMemo(() => getDashboardPeriods(transactions, summaries, resetDay), [transactions, summaries, resetDay, today]);
+  const periods = useMemo(() => fillPeriodGaps(getDashboardPeriods(transactions, summaries, resetDay), resetDay), [transactions, summaries, resetDay, today]);
   const period = periods.find(row => periodId === 'CURRENT' ? row.isCurrent : row.id === periodId) || periods.find(row => row.isCurrent)!;
   const accounts = useMemo(() => deduplicateBankAccounts(bankAccounts), [bankAccounts]);
   const selectedAccount = account === 'ALL' || account === 'NONE' || accounts.some(row => `account:${row.id}` === account) ? account : 'ALL';
   const filtered = useMemo(() => getDashboardTransactions(transactions, period, scope,
     selectedAccount === 'ALL' ? undefined : selectedAccount === 'NONE' ? '' : selectedAccount.slice(8)), [transactions, period, scope, selectedAccount]);
   const days = useMemo(() => getDashboardDays(filtered, period), [filtered, period]);
-  const byDate = new Map(days.map(day => [day.date, day]));
   const income = days.reduce((sum, day) => sum + day.income, 0);
   const expense = days.reduce((sum, day) => sum + day.expense, 0);
   const savings = days.reduce((sum, day) => sum + day.savings, 0);
   const selectedDate = dayDraft >= period.start && dayDraft <= period.end ? dayDraft : period.end < today ? period.end : today;
-  const month = monthDraft >= period.start.slice(0, 7) && monthDraft <= period.end.slice(0, 7) ? monthDraft : selectedDate.slice(0, 7);
-  const selectedDay = byDate.get(selectedDate);
+  const selectedDay = days.find(day => day.date === selectedDate);
   const dailyTransactions = selectedDay?.transactions || [];
   const pageKey = `${period.id}/${selectedDate}/${scope}/${selectedAccount}`;
   const pages = Math.max(1, Math.ceil(dailyTransactions.length / PAGE_SIZE));
@@ -74,22 +71,16 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
   const spendable = budgetsKnown && budgetRows.some(row => isReservedJar(row.code)) ? budgetRows.reduce((sum, row) => sum + (isReservedJar(row.code) ? 0 : row.budget! - row.spent), 0) : null;
   const bankBalance = accounts.reduce((sum, row) => sum + getBankAccountBalance(jars, row, transactions), 0);
   const needsReconciliation = accounts.some(row => row.balanceReconciled === false);
-  const monthDate = parseLocalDate(`${month}-01`)!;
-  const nextCycle = parseLocalDate(period.end)!; nextCycle.setDate(nextCycle.getDate() + 1);
-  const nextCycleStart = toLocalDateKey(nextCycle);
   const locale = language === 'en' ? 'en-US' : 'vi-VN';
   const fullDate = (date: string) => new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(parseLocalDate(date)!);
   const dateRange = `${formatDateVI(period.start)} – ${formatDateVI(period.end)}`;
-  const changeDate = (date: string) => { setDayDraft(date); setMonthDraft(date.slice(0, 7)); setPageDraft({ key: '', page: 0 }); };
+  // Today is stored as "no choice", so a page left open overnight moves on to the new day.
+  const changeDate = (date: string) => { setDayDraft(date === today ? '' : date); setPageDraft({ key: '', page: 0 }); };
   const changePeriod = (id: string) => {
     setPeriodId(id);
     const next = periods.find(row => id === 'CURRENT' ? row.isCurrent : row.id === id)!;
     const date = next.isCurrent ? today : next.end;
     changeDate(date);
-  };
-  const moveMonth = (offset: number) => {
-    const next = new Date(monthDate.getFullYear(), monthDate.getMonth() + offset, 1);
-    setMonthDraft(toLocalDateKey(next).slice(0, 7));
   };
   const chartData = days.map(day => ({ ...day, label: `${day.date.slice(8)}/${day.date.slice(5, 7)}` }));
   const needsAttention = (row: typeof budgetRows[number]) => row.budget !== null && row.spent > 0 && row.spent >= row.budget;
@@ -107,11 +98,12 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
         <button type="button" disabled={selectedDate > today} title={formatDateVI(selectedDate)} className={button + ' flex-1 border-indigo-500 bg-indigo-600 text-white hover:bg-indigo-500 sm:flex-none'} onClick={() => onAddTransaction(selectedDate, 'expense')}><Plus size={15} aria-hidden="true"/>{t('Ghi chi', 'Add expense')}</button>
         <button type="button" disabled={selectedDate > today} title={formatDateVI(selectedDate)} className={button + ' flex-1 sm:flex-none'} onClick={() => onAddTransaction(selectedDate, 'income')}><Plus size={15} aria-hidden="true"/>{t('Ghi thu', 'Add income')}</button>
         {onRecordLoan && <button type="button" disabled={selectedDate > today} title={t('Ghi khoản cho vay · ', 'Record lending · ') + formatDateVI(selectedDate)} className={button + ' flex-1 sm:flex-none'} onClick={() => onRecordLoan(selectedDate)}><HandCoins size={15} aria-hidden="true"/>{t('Ghi nợ', 'Record loan')}</button>}
+        {onPayByQr && <button type="button" className={button + ' w-full sm:w-auto'} onClick={onPayByQr}><QrCode size={15} aria-hidden="true"/>{t('Quét QR trả tiền', 'Pay by QR')}</button>}
       </div>
     </div>
 
     <section aria-label={t('Tóm tắt chu kỳ', 'Cycle summary')} className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-      <div data-ui="remaining-budget-card" className={card + ' relative col-span-2 border-indigo-500/40 p-4 transition-colors hover:border-indigo-500/70 sm:p-5'}>
+      <div data-ui="remaining-budget-card" className={card + ' look-feature relative col-span-2 border-indigo-500/40 p-4 transition-colors hover:border-indigo-500/70 sm:p-5'}>
         <p className="flex items-center gap-2 text-sm font-semibold text-zinc-200"><Wallet size={18} className="shrink-0 text-indigo-300" aria-hidden="true"/>{t('Hạn mức hũ còn lại', 'Remaining jar budget')}</p>
         <p className="mt-2 break-words font-mono text-3xl font-black leading-tight tracking-tight text-white sm:text-4xl" data-metric="budget">{isAmountsHidden ? formatVND(0, true) : remaining === null ? '—' : formatVND(remaining)}</p>
         {spendable !== null && <p className="mt-2 text-sm text-zinc-300">{spendable < 0 ? t('Phần để chi tiêu đã quá', 'Spending part is over by') : t('Trong đó để chi tiêu', 'Of which for spending')} <strong data-metric="allowance" className="text-white">{formatVND(Math.abs(spendable), isAmountsHidden)}</strong></p>}
@@ -148,20 +140,13 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
 
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
       <section className={card + ' p-3 sm:p-4'} aria-label={t('Thu chi theo ngày', 'Daily cash flow')}>
-        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-bold text-white">{t('Thu chi theo ngày', 'Daily cash flow')}</h2>
-          {!isAmountsHidden && <div className="flex gap-3 text-[11px]"><span className="text-emerald-400">+ {t('Thu', 'Income')}</span><span className="text-rose-400">− {t('Chi', 'Expenses')}</span></div>}</div>
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-bold text-white">{t('Thu chi theo ngày', 'Daily cash flow')}</h2></div>
         {isAmountsHidden ? <p className="flex h-56 items-center justify-center text-center text-xs text-zinc-400">{t('Tắt chế độ ẩn tiền để xem biểu đồ.', 'Show amounts to view this chart.')}</p>
-          : <><div role="img" aria-label={t('Biểu đồ thu và chi theo từng ngày của chu kỳ', 'Income and expense chart for each day of the cycle')} className="mt-3 h-56 min-w-0">
-            <ResponsiveContainer width="100%" height="100%"><BarChart data={chartData} accessibilityLayer={false} aria-hidden="true" margin={{ top: 10, right: 2, left: -10, bottom: 0 }}>
-              <CartesianGrid stroke="#71717a" strokeOpacity={0.3} vertical={false}/><XAxis dataKey="label" axisLine={false} tickLine={false} minTickGap={20} tick={{ fill: 'var(--overview-chart-text)', fontSize: 11 }}/>
-              <YAxis axisLine={false} tickLine={false} tickFormatter={value => formatShortVND(Number(value))} width={72} tick={{ fill: 'var(--overview-chart-text)', fontSize: 10 }}/>
-              <Tooltip cursor={{ fill: 'rgba(99,102,241,0.08)' }} content={({ active, payload }) => {
-                const day = payload?.[0]?.payload as typeof chartData[number] | undefined;
-                return active && day ? <div className="rounded-xl border border-zinc-700 bg-[#18181b] p-3 text-xs shadow-xl"><p className="font-semibold text-white">{formatDateVI(day.date)}</p><p className="mt-1 text-emerald-400">{t('Thu', 'Income')}: +{formatVND(day.income)}</p><p className="mt-1 text-rose-400">{t('Chi', 'Expenses')}: −{formatVND(day.expense)}</p>{day.savings > 0 && <p className="mt-1 text-cyan-300">{t('Trong đó chuyển vào tiết kiệm', 'Includes transfers to savings')}: {formatVND(day.savings)}</p>}<p className="mt-1 text-zinc-400">{day.count} {t('giao dịch', 'transactions')}</p></div> : null;
-              }}/>
-              <Bar dataKey="income" fill="#34d399" radius={[2, 2, 0, 0]} isAnimationActive={false}/><Bar dataKey="expense" fill="#fb7185" radius={[2, 2, 0, 0]} isAnimationActive={false}/>
-            </BarChart></ResponsiveContainer>
-          </div>{filtered.length === 0 && <p className="mt-1 text-center text-[11px] text-zinc-400">{t('Chưa có giao dịch thu/chi phù hợp bộ lọc.', 'No recorded income/expenses match these filters.')}</p>}</>}
+          : <><FlowChart data={chartData} chartLabel={t('Biểu đồ thu và chi theo từng ngày của chu kỳ', 'Income and expense chart for each day of the cycle')} height="h-56" axisWidth={52} dense maxBarSize={22}
+            hint={t('Chạm vào cột để xem số tiền.', 'Point at or tap a column to see its amounts.')} titleOf={day => formatDateVI(day.date)} formatAxis={value => formatShortVND(value).replace(/\s*₫$/, '').replace(/(\.\d*[1-9])0+(?=\s|$)|\.0+(?=\s|$)/, '$1').replace(' triệu', '\u00a0tr')}
+            formatValue={(value, key) => (value === 0 ? '' : key === 'income' ? '+' : '−') + formatVND(value)}
+            noteOf={day => <>{day.savings > 0 && <span className="text-cyan-300">{t('Trong đó chuyển vào tiết kiệm', 'Includes transfers to savings')}: {formatVND(day.savings)}</span>}<span>{day.count} {t('giao dịch', 'transactions')}</span></>}
+            series={[{ key: 'income', name: t('Thu', 'Income'), colour: 'var(--chart-income)' }, { key: 'expense', name: t('Chi', 'Expenses'), colour: 'var(--chart-expense)' }]} />{filtered.length === 0 && <p className="mt-1 text-center text-[11px] text-zinc-400">{t('Chưa có giao dịch thu/chi phù hợp bộ lọc.', 'No recorded income/expenses match these filters.')}</p>}</>}
       </section>
 
       <section className={card + ' hidden p-3 sm:p-4 lg:block'} aria-label={t('Hũ tài chính thu gọn', 'Compact financial jars')}>
@@ -175,7 +160,7 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
             const ratio = row.budget && row.budget > 0 ? Math.min(100, row.spent / row.budget * 100) : row.spent > 0 ? 100 : 0;
             const content = <><span className="flex min-w-0 items-center gap-2 text-xs font-semibold text-zinc-200"><span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: row.color }} aria-hidden="true"/><span className="break-words">{localizeText(row.name, language)}</span></span>
               <span className="shrink-0 font-mono text-xs text-white">{savings ? t('Tiết kiệm', 'Savings') : t('Còn', 'Left')} {savings ? formatVND(getSafetyFundPrincipal(safetyInvestments), isAmountsHidden) : isAmountsHidden ? formatVND(0, true) : rest === null ? '—' : formatVND(rest)}</span>
-              {!isAmountsHidden && row.budget !== null && <span aria-hidden="true" className="col-span-2 h-1 overflow-hidden rounded-full bg-zinc-800"><span className="block h-full rounded-full" style={{ width: `${ratio}%`, background: rest !== null && rest < 0 ? '#fb7185' : row.color }}/></span>}
+              {!isAmountsHidden && row.budget !== null && <span aria-hidden="true" className="col-span-2 h-1 overflow-hidden rounded-full bg-zinc-800"><span className="block h-full rounded-full" style={{ width: `${ratio}%`, background: rest !== null && rest < 0 ? 'var(--chart-expense)' : row.color }}/></span>}
               {!isAmountsHidden && rest !== null && rest < 0 && <span className="col-span-2 text-[10px] text-rose-400">{t('Vượt hạn mức', 'Over budget')}</span>}</>;
             return <li key={row.jarId}>{period.isCurrent ? <button type="button" onClick={() => onManageJars(row.jarId)} className="grid min-h-11 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-lg py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 hover:bg-zinc-800/40">{content}</button>
               : <div className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2">{content}</div>}</li>;
@@ -187,39 +172,9 @@ export function OverviewDashboard({ jars, jarRegistry, transactions, bankAccount
     </div>
 
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <section className={card + ' overflow-hidden'} aria-label={t('Lịch giao dịch', 'Transaction calendar')}>
-        <header className="flex items-center justify-between gap-2 border-b border-zinc-800 px-3 py-2 sm:px-4"><h2 className="text-sm font-bold text-white">{t('Lịch giao dịch', 'Transaction calendar')}</h2>
-          <div className="flex min-w-0 items-center gap-1"><button type="button" className={button + ' min-w-11 px-2'} aria-label={t('Tháng trước trong chu kỳ', 'Previous month in cycle')} disabled={month <= period.start.slice(0, 7)} onClick={() => moveMonth(-1)}><ChevronLeft size={16} aria-hidden="true"/></button>
-            <span aria-live="polite" className="min-w-0 text-center text-xs font-semibold text-zinc-200">{new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric' }).format(monthDate)}</span>
-            <button type="button" className={button + ' min-w-11 px-2'} aria-label={t('Tháng sau trong chu kỳ', 'Next month in cycle')} disabled={month >= period.end.slice(0, 7)} onClick={() => moveMonth(1)}><ChevronRight size={16} aria-hidden="true"/></button></div>
-        </header>
-        <div className="grid grid-cols-7 border-b border-zinc-800 text-center text-[10px] text-zinc-400">{(language === 'en' ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] : ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']).map(day => <span key={day} className="py-2">{day}</span>)}</div>
-        <div data-ui="calendar-days" className="grid grid-cols-7">
-          {getDashboardCalendar(month).map(date => {
-            const day = byDate.get(date);
-            const inMonth = date.startsWith(month), inPeriod = date >= period.start && date <= period.end;
-            const selectable = inMonth && inPeriod;
-            const isBoundary = date === period.start || date === nextCycleStart;
-            const spending = (day?.expense || 0) - (day?.savings || 0);
-            const moneyLabel = isAmountsHidden ? t('Số tiền đã ẩn', 'Amounts hidden') : `${t('Thu', 'Income')} ${formatVND(day?.income || 0)}, ${t('Chi tiêu', 'Spending')} ${formatVND(spending)}, ${t('Chuyển vào tiết kiệm', 'Transfer to savings')} ${formatVND(day?.savings || 0)}`;
-            const content = <><span className={'mb-1 block text-xs font-semibold ' + (selectable ? 'text-zinc-200' : 'text-zinc-500')}>{Number(date.slice(8))}{date === today && <span className="sr-only"> · {t('Hôm nay', 'Today')}</span>}</span>
-              {day && day.count > 0 ? isAmountsHidden ? <span className="block text-[9px] text-zinc-400">••••</span> : <>
-                {day.income > 0 && <span className="block truncate text-[9px] font-medium text-emerald-400 sm:text-[10px]">+{shortCell(day.income)}</span>}
-                {spending > 0 && <span className="block truncate text-[9px] font-medium text-rose-400 sm:text-[10px]">−{shortCell(spending)}</span>}</>
-                : selectable ? <span aria-hidden="true" className="text-[10px] text-zinc-500">—</span> : null}
-              {(day?.savings || 0) > 0 && <span data-calendar-savings className="mt-0.5 block truncate text-[9px] font-semibold text-cyan-300 sm:text-[10px]">{t('TK', 'Sav.')}{!isAmountsHidden && ` ${shortCell(day!.savings)}`}</span>}
-              {(day?.lent || 0) > 0 && <span data-calendar-lending className="block truncate text-[9px] text-sky-300">{t('Cho vay', 'Lent')}{!isAmountsHidden && ` ${shortCell(day!.lent!)}`}</span>}
-              {(day?.recovered || 0) > 0 && <span data-calendar-recovered className="block truncate text-[9px] text-sky-300">{t('Thu gốc', 'Recovered')}{!isAmountsHidden && ` ${shortCell(day!.recovered!)}`}</span>}
-              {isBoundary && inMonth && <span aria-hidden="true" className="mt-1 block text-[8px] font-semibold text-indigo-300">{t('Kỳ mới', 'New cycle')}</span>}</>;
-            const className = 'min-h-16 min-w-0 border-b border-r border-zinc-800 px-1 py-2 text-left last:border-r-0 sm:px-2 ';
-            return selectable ? <button key={date} type="button" data-date={date} aria-pressed={selectedDate === date}
-              aria-label={`${fullDate(date)} · ${day?.count || 0} ${t('giao dịch thu chi', 'income/expense transactions')} · ${moneyLabel}${isBoundary ? ' · ' + t('Bắt đầu chu kỳ', 'Cycle starts') : ''}`}
-              onClick={() => changeDate(date)} className={className + ' cursor-pointer transition-colors hover:bg-indigo-500/10 focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-indigo-500 ' + (date === selectedDate ? 'bg-indigo-500/10 ring-1 ring-inset ring-indigo-500' : '')}>{content}</button>
-              : <div key={date} aria-label={`${fullDate(date)} · ${t('Ngoài chu kỳ đang xem', 'Outside the selected cycle')}`} className={className + ' opacity-50'}>{content}</div>;
-          })}
-        </div>
-        <p className="px-3 py-2 text-[10px] leading-relaxed text-zinc-400">{t('Dấu —: chưa có ghi chép phù hợp bộ lọc. Chọn ngày trong chu kỳ để xem hoặc ghi bổ sung.', '— means no matching records. Select a day in this cycle to view or add transactions.')}</p>
-        <p className="px-3 pb-3 text-[10px] leading-relaxed text-cyan-300">{t('TK: chuyển vào tiết kiệm, không phải chi tiêu tiêu dùng. Chọn danh mục “Gửi tiết kiệm” khi ghi giao dịch để lịch nhận diện đúng.', 'Sav.: money moved to savings, not consumption. Choose the “Savings Deposit” category when recording a transaction to label it correctly.')}</p>
+      <section className={card + ' p-4 sm:p-5'} aria-label={t('Lịch giao dịch', 'Transaction calendar')}>
+        <CycleCalendar days={days} period={period} periods={periods} cycle={budgetCycle} jarRegistry={jarRegistry} selected={selectedDate} today={today} isAmountsHidden={isAmountsHidden} partial={scope === 'outside' || selectedAccount !== 'ALL'}
+          onSelect={changeDate} onPeriod={row => changePeriod(row.isCurrent ? 'CURRENT' : row.id)}/>
       </section>
 
       <section className={card + ' p-3 sm:p-4'} aria-label={t('Giao dịch trong ngày', 'Selected day transactions')}>

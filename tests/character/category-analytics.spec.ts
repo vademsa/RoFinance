@@ -30,7 +30,7 @@ test('both category donuts include every custom category, paginate names and fol
   const income = page.getByRole('region', { name: vi ? 'Nguồn thu đã ghi giao dịch' : 'Recorded income sources', exact: true });
   for (const [region, prefix] of [[expenses, 'Tiền điện riêng'], [income, 'Thu nhập riêng']] as const) {
     await expect(region.getByRole('img')).toBeVisible();
-    await expect(region.locator('.recharts-pie-sector')).toHaveCount(9);
+    await expect(region.locator('.chart-slice')).toHaveCount(9);
     await expect(region.getByRole('listitem')).toHaveCount(6);
     await expect(region.getByText(`${prefix} 0`, { exact: true })).toBeVisible();
     await expect(region.getByText('20%', { exact: true })).toBeVisible();
@@ -46,7 +46,7 @@ test('both category donuts include every custom category, paginate names and fol
   await page.locator('#analytics-cycle').selectOption(previous);
   await expect(expenses.getByText('Chi cũ riêng', { exact: true })).toBeVisible();
   await expect(income.getByText('Thu cũ riêng', { exact: true })).toBeVisible();
-  await expect(expenses.locator('.recharts-pie-sector')).toHaveCount(1);
+  await expect(expenses.locator('.chart-slice')).toHaveCount(1);
   await expect(income.getByText('100%', { exact: true })).toBeVisible();
   await expect(income.getByText(vi ? 'Tổng giao dịch đã phân loại có thể khác thu nhập đã xác nhận.' : 'Categorized transactions may differ from confirmed cycle income.', { exact: true })).toBeVisible();
   await expect(expenses.getByText('Tiền điện riêng 0', { exact: true })).toHaveCount(0);

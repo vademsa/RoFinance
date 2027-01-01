@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { X, Plus, AlertTriangle, AlertCircle, ArrowUpRight, ArrowDownLeft, RefreshCw, Calendar, Tag, Building2, Sparkles } from 'lucide-react';
-import { BankAccount, Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
+import { BankAccount, DebtItem, Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
 import { isBankOnlyIncome, isBankOnlyExpense } from '../../shared/transactions';
 import { formatVND } from '../utils/formatters';
 import { getDisplayCurrencyCode, getRuntimePreferences } from '../lib/preferences';
@@ -27,8 +27,17 @@ import { getTransactionJarMaximum } from '../utils/transactionForm';
 import { suggestExpenseCategory } from '../utils/categorySuggestion';
 import { getEntryDefaults, getFrequentCategories } from '../utils/simpleMode';
 import { localizeText } from './TranslationLayer';
+import { DebtPaymentFields } from './DebtPaymentFields';
+import { type DebtChoice, fitDebtPayments, isDebtExpense, resolveDebtPayments, suggestDebtChoices, syncDebtPayments } from '../utils/debtPayments';
 const EMPTY_BANK_ACCOUNTS: BankAccount[] = [];
 const EMPTY_TRANSACTIONS: Transaction[] = [];
+const EMPTY_DEBTS: DebtItem[] = [];
+
+/** A payment of one debt, filled in from its schedule. */
+export interface DebtEntryStart { debtId: string; name: string; amount: number; once: boolean }
+
+/** An expense that was just paid by QR. */
+export interface PaidEntryStart { amount: number; description: string; accountId?: string }
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -37,6 +46,8 @@ interface TransactionModalProps {
   bankAccounts?: BankAccount[];
   /** History used to suggest a category from the user's own habits. */
   transactions?: Transaction[];
+  /** Debts an expense can pay down. */
+  debts?: DebtItem[];
   onAddTransaction: (newTx: Omit<Transaction, 'id'>) => boolean | void;
   onUpdateTransaction: (id: string, transaction: Omit<Transaction, 'id'>) => boolean | void;
   customCategories: TransactionCategory[];
@@ -48,6 +59,10 @@ interface TransactionModalProps {
   initialDate?: string;
   initialType?: 'expense' | 'income';
   editingTransaction?: Transaction | null;
+  debtEntry?: DebtEntryStart | null;
+  paidEntry?: PaidEntryStart | null;
+  /** Why the last attempt to save was refused. */
+  saveError?: string;
   isAmountsHidden?: boolean;
   /** New expenses ask only for amount and category until details are opened. */
   quickEntry?: boolean;
@@ -59,6 +74,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   jars,
   bankAccounts = EMPTY_BANK_ACCOUNTS,
   transactions = EMPTY_TRANSACTIONS,
+  debts = EMPTY_DEBTS,
   onAddTransaction,
   onUpdateTransaction,
   customCategories,
@@ -70,6 +86,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   initialDate,
   initialType = 'expense',
   editingTransaction,
+  debtEntry: debtStart = null,
+  paidEntry = null,
+  saveError = '',
   isAmountsHidden = false,
   quickEntry = false,
 }) => {
@@ -77,6 +96,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [amount, setAmount] = useState<number>(0);
   const [amountError, setAmountError] = useState('');
   const [dateError, setDateError] = useState('');
+  const [isRefused, setIsRefused] = useState(false);
+  const [debtSelection, setDebtSelection] = useState<DebtChoice[] | null>(null);
+  const [debtError, setDebtError] = useState('');
   const [jarId, setJarId] = useState<string>(jars[0]?.id || '');
   const [chosenCategory, setCategorySelection] = useState<Pick<TransactionCategory, 'name' | 'icon'> & { id?: string }>({ name: 'Ăn sáng', icon: 'utensils' });
   const [isCategoryManual, setIsCategoryManual] = useState(false);
@@ -105,6 +127,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   const [personalAccountId, setPersonalAccountId] = useState('CASH');
   const [transferToJarId, setTransferToJarId] = useState<string>(jars[1]?.id || '');
   const selectJarAccount = (selected: Jar[]) => {
+    if (paidEntry?.accountId) return; // The money has already left this account.
     const linkedId = getJarTransactionAccountId(selected, bankAccounts);
     // An unconfigured jar has no authority to replace an actual account choice.
     setPersonalAccountId(current => linkedId === 'CASH' ? current : linkedId);
@@ -124,12 +147,15 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setIncomeDestination(editingTransaction && isBankOnlyIncome(editingTransaction) ? 'bank' : 'jars');
     setExpenseDestination(editingTransaction && isBankOnlyExpense(editingTransaction) ? 'bank' : 'jar');
     setReceivingAccountId(editingTransaction?.bankAccountId || bankAccounts[0]?.id || '');
-    setAmount(editingTransaction?.amount || 0);
+    setAmount(editingTransaction?.amount || debtStart?.amount || paidEntry?.amount || 0);
+    setIsRefused(false);
     setAmountError('');
     setDateError('');
+    setDebtSelection(debtStart ? [{ debtId: debtStart.debtId }] : null);
+    setDebtError('');
     const nextDate = editingTransaction?.date || initialDate || toLocalDateKey(new Date());
     setDate(nextDate);
-    setDescription(editingTransaction?.description || '');
+    setDescription(editingTransaction?.description || (debtStart ? `${getRuntimePreferences().language === 'en' ? 'Payment' : 'Trả nợ'}: ${debtStart.name}` : paidEntry?.description || ''));
     const isHistoricalDate = nextDate < toLocalDateKey(getFinancialCycleStart(new Date(), resetDay));
     const eligibleIds = isHistoricalDate
       ? getBackdatableJarIds(getHistoricalSummaryForDate(monthlySummaries, nextDate, resetDay))
@@ -150,7 +176,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setIncomeJarIds(editableAllocationIds?.length ? editableAllocationIds : initialJar ? [initialJar.id] : []);
     setPersonalAccountId(editingTransaction
       ? editingTransaction.bankAccountId || (editingTransaction.paymentMethodCode && editingTransaction.paymentMethodCode !== 'CASH' ? 'LEGACY' : 'CASH')
-      : getJarTransactionAccountId(initialJar ? [initialJar] : [], bankAccounts));
+      : paidEntry?.accountId || getJarTransactionAccountId(initialJar ? [initialJar] : [], bankAccounts));
     const destination = jars.find((jar) => jar.id === editingTransaction?.transferToJarId)
       || jars.find((jar) => jar.id !== initialJar?.id);
     if (destination) setTransferToJarId(destination.id);
@@ -166,7 +192,12 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setCategorySelection({ name: editingTransaction?.category || initialCategory?.name || 'Khác',
       id: editingTransaction?.categoryId || initialCategory?.id,
       icon: editingTransaction?.categoryIcon || initialCategory?.icon || 'tag' });
-  }, [editingTransaction, initialJarId, initialDate, initialType, isOpen, jars, monthlySummaries, resetDay, bankAccounts]);
+    if (debtStart && !editingTransaction) {
+      const kind = /thẻ|credit|visa|master/i.test(debtStart.name) ? 'credit-card' : debtStart.once ? 'bank-loan' : 'installment';
+      const debtCategory = getTransactionCategories('expense', undefined, customCategories).find((item) => item.id === `default-expense-debt-${kind}`);
+      if (debtCategory) { setCategorySelection({ name: debtCategory.name, id: debtCategory.id, icon: debtCategory.icon }); setIsCategoryManual(true); setDetailsOpen(true); }
+    }
+  }, [editingTransaction, initialJarId, initialDate, initialType, isOpen, jars, monthlySummaries, resetDay, bankAccounts, debtStart, paidEntry]);
 
   const hasQuickCategory = isCategoryManual || Boolean(appliedSuggestion);
   const frequentCategories = useMemo(() => isOpen && quickEntry
@@ -183,7 +214,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     const known = getEntryDefaults(categorySelection, transactions, eligibleJars, bankAccounts);
     if (known?.destination === 'bank') {
       setExpenseDestination('bank');
-      setReceivingAccountId(known.accountId);
+      setReceivingAccountId(paidEntry?.accountId || known.accountId);
       return;
     }
     const defaultJarCode = getTransactionCategories('expense', undefined, customCategories)
@@ -193,8 +224,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     if (!jar) return;
     setExpenseDestination('jar');
     setJarId(jar.id);
-    setPersonalAccountId(known?.accountId || getJarTransactionAccountId([jar], bankAccounts));
-  }, [isOpen, isQuick, hasQuickCategory, initialJarId, categorySelection.id, categorySelection.name, date, jars, bankAccounts, transactions, customCategories, monthlySummaries, resetDay]);
+    setPersonalAccountId(paidEntry?.accountId || known?.accountId || getJarTransactionAccountId([jar], bankAccounts));
+  }, [isOpen, isQuick, hasQuickCategory, initialJarId, categorySelection.id, categorySelection.name, date, jars, bankAccounts, transactions, customCategories, monthlySummaries, resetDay, paidEntry]);
 
   // Errors about the date, jar or account belong to fields that quick entry hides.
   useEffect(() => { if (dateError) setDetailsOpen(true); }, [dateError]);
@@ -248,6 +279,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     : personalAccount ? findPaymentMethodByCode(personalAccount.bankCode) || CASH_PAYMENT_METHOD
     : personalAccountId === 'LEGACY' ? findPaymentMethodByCode(paymentMethodCode) || CASH_PAYMENT_METHOD : CASH_PAYMENT_METHOD;
 
+  const jarCodeOf = (entry: Pick<Transaction, 'jarId'>) => jars.find((jar) => jar.id === entry.jarId)?.code;
+  const debtEntry = { type, amount, date, description, category, categoryId: categorySelection.id };
+  const debtJarCode = bankOnlyExpense ? undefined : selectedJar?.code;
+  const paysDebt = type === 'expense' && debts.length > 0 && (isDebtExpense(debtEntry, debtJarCode) || Boolean(debtSelection?.length) || Boolean(editingTransaction?.debtPayments?.length));
+  const otherTransactions = paysDebt && editingTransaction ? transactions.filter((item) => item.id !== editingTransaction.id) : transactions;
+  const debtsBefore = paysDebt ? syncDebtPayments(debts, otherTransactions) : EMPTY_DEBTS;
+  const payableDebts = debtsBefore.filter((debt) => debt.remainingAmount > 0);
+  const showsDebts = payableDebts.length > 0;
+  // Untouched, an entry keeps its own links; an older entry without any is not guessed at.
+  const initialDebtChoices: DebtChoice[] = editingTransaction?.debtPayments
+    ? editingTransaction.debtPayments.map((payment) => amount === editingTransaction.amount ? payment : { debtId: payment.debtId })
+    : editingTransaction && isDebtExpense(editingTransaction, jarCodeOf(editingTransaction)) ? []
+    : suggestDebtChoices(debtEntry, debtJarCode, debtsBefore, otherTransactions);
+  const debtChoices = (debtSelection || initialDebtChoices).filter((choice) => payableDebts.some((debt) => debt.id === choice.debtId));
+  const debtPayments = resolveDebtPayments(debtChoices, amount, date, payableDebts);
+  // Links to debts that are closed or deleted are not offered, but must survive an edit.
+  const hiddenDebtPayments = (editingTransaction?.debtPayments || []).filter((payment) => !payableDebts.some((debt) => debt.id === payment.debtId));
+
   // Budget alert simulation before submission
   const projectedSpent = (selectedJar?.currentSpent || 0) + (type === 'expense' && !bankOnlyExpense ? amount : 0);
   const projectedPercentage = selectedJar?.targetBudget > 0 ? (projectedSpent / selectedJar.targetBudget) * 100 : 0;
@@ -289,6 +338,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       invalidPreviousIncomeAllocation) {
       setDateError('Hũ này không tồn tại trong dữ liệu tổng kết của chu kỳ đã chọn.');
       return;
+    }
+    if (showsDebts) {
+      if (debtPayments.reduce((total, payment) => total + payment.amount, 0) > amount) {
+        setDebtError(t('Tổng số trừ vào nợ đang lớn hơn số tiền của giao dịch.', 'The debt deductions add up to more than this entry.')); return;
+      }
+      const excess = payableDebts.find((debt) => (debtPayments.find((payment) => payment.debtId === debt.id)?.amount || 0) > Math.ceil(debt.remainingAmount));
+      if (excess) { setDebtError(t(`Số trừ vào “${excess.name}” lớn hơn số còn nợ.`, `The deduction for “${excess.name}” is more than what is owed.`)); return; }
     }
     if (type === 'transfer' && (!selectedDestinationJar || selectedDestinationJar.id === selectedJar?.id)) return;
 
@@ -336,10 +392,13 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       sourceBankCode: type === 'transfer' ? selectedJar?.bankCode : undefined,
       destinationBankCode: type === 'transfer' ? selectedDestinationJar?.bankCode : undefined,
       allocations: incomeAllocations,
+      debtPayments: type === 'expense' && (debtPayments.length || debtSelection || editingTransaction?.debtPayments)
+        ? fitDebtPayments([...debtPayments, ...hiddenDebtPayments], amount) : undefined,
     };
     const wasSaved = editingTransaction
       ? onUpdateTransaction(editingTransaction.id, transactionData)
       : onAddTransaction(transactionData);
+    setIsRefused(wasSaved === false);
     if (wasSaved === false) return;
 
     // Reset form
@@ -354,6 +413,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setAmountError('');
     setAmount(suggestedAmount);
   };
+
+  const debtFields = showsDebts && <DebtPaymentFields debts={payableDebts} amount={amount} choices={debtChoices} payments={debtPayments} error={debtError} hidden={isAmountsHidden}
+            english={isEnglish} onChange={(next) => { setDebtSelection(next); setDebtError(''); }} />;
 
   const amountSuggestions = getDynamicAmountSuggestions(amount);
 
@@ -552,6 +614,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             </div>
           </div>}
 
+          {isQuick && debtFields}
+
           {/* Jar / Bank Selection */}
           {isQuick ? null : type === 'income' ? (
             <div className="space-y-2">
@@ -706,6 +770,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
             )}
           </div>
           )}
+
+          {!isQuick && debtFields}
 
           {/* Live Warning Banner if Expense > 80% or > 100% */}
           {type === 'expense' && !bankOnlyExpense && !isPreviousCycleDate && selectedJar?.code === 'NEC' && projectedPercentage >= 80 && (
@@ -869,6 +935,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </span>
             </div>
           )}
+
+          {isRefused && saveError && <p role="alert" data-save-error className="flex items-start gap-2 rounded-2xl border border-rose-500/50 bg-rose-950/30 px-3 py-2.5 text-sm font-semibold text-rose-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true"/><span>{saveError}</span></p>}
 
           {/* Actions */}
           <div className="pt-3 flex items-center justify-end space-x-3 border-t border-zinc-800">

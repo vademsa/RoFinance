@@ -111,10 +111,21 @@ const PrivacyContent = () => (
       <p>
         Nếu bạn chọn lưu vào Google Sheet, sổ thu chi nằm trong Google Drive của bạn. Trình
         duyệt chỉ giữ tạm các khoản chưa gửi được lên Google, dưới dạng mã hóa, và xóa khi đã
-        gửi xong. Máy chủ RoFinance chuyển tiếp dữ liệu khi đọc và ghi, có thể giữ
-        tạm trong bộ nhớ, và chỉ lưu mã file, email Google cùng quyền ghi đã mã hóa. Thông tin
+        gửi xong. Khi bạn ghi trên web, máy chủ RoFinance giữ tạm bản mới nhất dưới dạng mã hóa
+        và xóa khi Google Sheet đã nhận; nếu Google từ chối, bản này được giữ đến khi bạn kết
+        nối lại hoặc chuyển nơi lưu. Ngoài ra máy chủ chỉ chuyển tiếp dữ liệu khi đọc và ghi,
+        có thể giữ tạm trong bộ nhớ, và lưu mã file, email Google cùng quyền ghi đã mã hóa. Thông tin
         tài khoản, nhân vật và thông báo ngân hàng chờ xác nhận vẫn ở máy chủ. Các bản sao lưu
         máy chủ tạo trước khi chuyển có thể còn dữ liệu cũ.
+      </p>
+      <p>
+        Ứng dụng trên điện thoại giữ một bản sổ thu chi đã mã hóa để dùng khi không có mạng. Khóa
+        mã hóa nằm trong iOS Keychain hoặc Android Keystore. Bản này bị xóa khi bạn đăng xuất.
+      </p>
+      <p>
+        Khi bạn quét QR để trả tiền, hình từ camera chỉ được đọc trên điện thoại, không lưu và
+        không gửi đi. Ứng dụng lưu một ảnh mã QR có số tiền vào thư viện ảnh để bạn chọn trong
+        app ngân hàng; bạn có thể xóa ảnh này bất cứ lúc nào. RoFinance không chuyển tiền thay bạn.
       </p>
     </Section>
 

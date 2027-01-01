@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { X, Calculator, ArrowRight, CheckCircle2, Building2, Percent, Wallet, CreditCard } from 'lucide-react';
-import { BankAccount, Jar, Transaction } from '../types';
+import { DebtItem, BankAccount, Jar, Transaction } from '../types';
+import { fundDebtsFirst, getMonthlyDebtNeed } from '../utils/debtFunding';
+import { JarChanges } from './JarChanges';
 import { formatVND } from '../utils/formatters';
 import { getDisplayCurrencyCode, getRuntimePreferences } from '../lib/preferences';
 import { CurrencyInput } from './CurrencyInput';
@@ -34,6 +36,7 @@ interface IncomeAllocatorModalProps {
   bankAccounts: BankAccount[];
   salaryReceipt?: Transaction;
   externalFallbackAccountId?: string;
+  debts?: DebtItem[];
   additionalIncomeAllocations?: { jarId: string; amount: number }[];
   cycleStart: string;
   onApplyAllocation: (newIncome: number, updatedJars: Jar[], receipt?: SalaryReceiptInput) => void | Promise<void>;
@@ -52,6 +55,7 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
   bankAccounts,
   salaryReceipt,
   externalFallbackAccountId,
+  debts = [],
   additionalIncomeAllocations = [],
   cycleStart,
   onApplyAllocation,
@@ -91,6 +95,11 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
 
   const totalPercentage = tempJars.reduce((sum, j) => sum + (j.percentage || 0), 0);
   const amounts = allocateWholeUnits(incomeInput, tempJars.map(j => j.percentage));
+  // Debt payments come before every other jar, whatever the salary is this month.
+  const debtNeed = getMonthlyDebtNeed(debts);
+  const debtIndex = tempJars.findIndex((jar) => jar.code === 'DEBT');
+  const debtShort = debtIndex >= 0 && incomeInput > 0 && debtNeed - amounts[debtIndex] > 1_000 ? debtNeed - amounts[debtIndex] : 0;
+  const debtFunding = debtShort ? fundDebtsFirst(tempJars, debts, incomeInput) : null;
   const receivingAccounts = new Map<string, number>();
   let needsUnlinkedAccount = false;
   tempJars.forEach((jar, index) => {
@@ -107,6 +116,10 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
       tempJars.some(j => !Number.isFinite(j.percentage) || j.percentage < 0 || j.percentage > 100) ||
       Math.abs(totalPercentage - 100) > 0.000001) {
       setError(isEnglish ? 'Enter a valid amount and allocations totalling 100%.' : 'Nhập số tiền hợp lệ và tổng tỷ lệ bằng 100%.');
+      return;
+    }
+    if (debtFunding?.jars) {
+      setError(isEnglish ? 'The debt jar cannot cover this month’s payments. Reserve them first.' : 'Hũ Trả nợ chưa đủ tiền trả nợ tháng này. Bấm “Giữ đủ tiền trả nợ” trước khi lưu.');
       return;
     }
     if (recordSalary && sourceUnselected) {
@@ -252,7 +265,7 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
                     className="text-xs font-bold px-3 py-1 rounded-full bg-rose-500/10 text-rose-300 border border-rose-500/30 hover:bg-rose-500/20 transition-all flex items-center space-x-1"
                   >
                     <CreditCard className="w-3.5 h-3.5 text-rose-400" />
-                    <span>Tự tính % Hũ DEBT</span>
+                    <span>Quản lý nợ</span>
                   </button>
                 )}
                 <div
@@ -266,6 +279,12 @@ export const IncomeAllocatorModal: React.FC<IncomeAllocatorModalProps> = ({
                 </div>
               </div>
             </div>
+
+            {debtFunding && <div data-debt-short data-no-translate="true" className="mb-3 space-y-3 rounded-2xl border border-amber-500/40 bg-[#121214] p-4">
+              <p className="text-sm font-bold text-white">{isEnglish ? `The debt jar is short by ${formatVND(debtShort, isAmountsHidden)} this month` : `Hũ Trả nợ đang thiếu ${formatVND(debtShort, isAmountsHidden)} cho tháng này`}</p>
+              <JarChanges jars={tempJars} funding={debtFunding} need={debtNeed} income={incomeInput} hidden={isAmountsHidden} english={isEnglish} />
+              {debtFunding.jars && <button type="button" onClick={() => { setTempJars(debtFunding.jars!); setError(''); }} className="min-h-12 w-full cursor-pointer rounded-2xl bg-indigo-600 px-5 text-sm font-bold text-white hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400">{isEnglish ? 'Reserve the full payment' : 'Giữ đủ tiền trả nợ'}</button>}
+            </div>}
 
             <div className="border border-zinc-800 rounded-2xl overflow-x-auto bg-[#121214]">
               <table className="w-full min-w-[760px] text-left border-collapse">

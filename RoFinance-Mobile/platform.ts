@@ -14,6 +14,9 @@ export const characterReceiptStorage: CharacterReceiptStorage = {
 
 export { authApi, dataApi, mobileApiFetch as apiFetch } from './mobileApi';
 export type { AuthUser } from './mobileApi';
+export { offlineBooks } from './offlineBooks';
+export { phoneNotices } from './phoneNotices';
+export { phonePayments } from './phonePayments';
 
 export const isNativeApp = true;
 export const supportsOAuth = false;
@@ -44,7 +47,7 @@ export async function loadLegacyData() {
 }
 
 export function markLegacyImport(_userId: string) {
-  // No financial data is stored in WebView localStorage or IndexedDB.
+  // Books on the phone are only ever kept encrypted; see offlineBooks.ts.
 }
 
 type ReportExporter = (

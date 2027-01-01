@@ -1,5 +1,7 @@
-import React, { lazy, Suspense, useCallback, useState, useEffect, useLayoutEffect, useRef } from 'react';
+import React, { lazy, Suspense, useCallback, useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { NavigationHistoryProvider, useNavigationHistory, useNavigationState } from './hooks/useNavigationState';
+import { createDebtJar, getDebtJarGap } from './utils/debtFunding';
+import { linkDebtPayments, normalizeLoadedDebts, syncDebtPayments } from './utils/debtPayments';
 import { Jar, Transaction, BankAccount, CryptoAsset, DebtItem, JarPlanSnapshot, MonthlyCycleSummary, SafetyInvestment, TransactionCategory } from './types';
 import { Plus, Sparkles } from 'lucide-react';
 import { type Loan, replaceLoan } from '../shared/lending';
@@ -18,7 +20,7 @@ import { LoadingScreen, LoadingSection } from './components/LoadingScreen';
 import { JarCycleView } from './components/JarCycleView';
 import { TransactionList } from './components/TransactionList';
 import { IncomeAllocatorModal } from './components/IncomeAllocatorModal';
-import { TransactionModal } from './components/TransactionModal';
+import { TransactionModal, type DebtEntryStart, type PaidEntryStart } from './components/TransactionModal';
 import { DeleteTransactionDialog } from './components/DeleteTransactionDialog';
 import { TransactionImportModal } from './components/TransactionImportModal';
 import { HistoricalBalanceModal } from './components/HistoricalBalanceModal';
@@ -37,14 +39,16 @@ import { Toast } from './components/Toast';
 import { formatVND } from './utils/formatters';
 import {
   apiFetch, authApi, dataApi, exportToExcel, exportToPDFPrint,
-  isNativeApp, loadLegacyData, markLegacyImport, supportsReportExport,
+  isNativeApp, loadLegacyData, markLegacyImport, offlineBooks, supportsReportExport,
   type AuthUser,
+  phonePayments,
 } from '@platform';
 import {
   AppPreferences,
   DEFAULT_APP_PREFERENCES,
   setRuntimePreferences,
 } from './lib/preferences';
+import { applyLook, lookOf, rememberedTheme, rememberLook } from './lib/theme';
 import {
   deduplicateBankAccounts,
   bankAccountKey,
@@ -86,6 +90,10 @@ import { useBankNotices } from './hooks/useBankNotices';
 import { createAccountBooks, type BooksState } from './lib/accountBooks';
 import { browserShelf, createDeviceCopy } from './lib/deviceCopy';
 import { storageApi } from './lib/storageApi';
+import { DebtDueBanner, DebtPaidDialog } from './components/DebtReminders';
+import { useDebtReminders } from './hooks/useDebtReminders';
+import { confirmBill } from './utils/debtReminders';
+import { AI_ENABLED } from '../shared/features';
 import { StorageBanner, StorageSettings } from './components/StorageSettings';
 import { noticeIds } from '../shared/bankNotice';
 import { BankNoticeBanner, BankNoticeReview, BankNoticeSetup, OwnTransferRecorder } from './components/BankNotices';
@@ -101,6 +109,7 @@ const AnalyticsCharts = lazy(() => import('./components/AnalyticsCharts').then((
 const OverviewDashboard = lazy(() => import('./components/OverviewDashboard').then((module) => ({ default: module.OverviewDashboard })));
 const InvestmentDashboard = lazy(() => import('./components/InvestmentDashboard').then((module) => ({ default: module.InvestmentDashboard })));
 const AIAdvisorDrawer = lazy(() => import('./components/AIAdvisorDrawer').then((module) => ({ default: module.AIAdvisorDrawer })));
+const QrPayment = lazy(() => import('./components/QrPayment').then((module) => ({ default: module.QrPayment })));
 const CharacterProfile = lazy(() => import('./components/character/CharacterProfile').then((module) => ({ default: module.CharacterProfile })));
 const CharacterLeaderboard = lazy(() => import('./components/character/CharacterLeaderboard').then((module) => ({ default: module.CharacterLeaderboard })));
 
@@ -166,6 +175,9 @@ function migrateMissingDefaultJars(items: Jar[] | undefined, planAware = false) 
   };
 }
 
+/** Before an account is open: the defaults, in the look last used on this device. */
+const openingPreferences = (): AppPreferences => ({ ...DEFAULT_APP_PREFERENCES, theme: rememberedTheme(DEFAULT_APP_PREFERENCES.theme) });
+
 export default function App() {
   return <NavigationHistoryProvider><FinanceApp /></NavigationHistoryProvider>;
 }
@@ -187,8 +199,7 @@ function FinanceApp() {
   const [retryLoadAttempt, setRetryLoadAttempt] = useState(0);
   const [storageResult, setStorageResult] = useState<string | null>(null);
   const [booksState, setBooksState] = useState<BooksState>({ sheet: false, problem: null, conflict: false });
-  // The native app never keeps finances in its WebView, so it has no device copy.
-  const [books] = useState(() => createAccountBooks(dataApi, isNativeApp ? null : createDeviceCopy(browserShelf, storageApi.deviceKey), setBooksState));
+  const [books] = useState(() => createAccountBooks(dataApi, offlineBooks || createDeviceCopy(browserShelf, storageApi.deviceKey), setBooksState));
   const isInitialLoadRef = useRef<boolean>(true);
   const pendingCommunityHydrationRef = useRef(false);
   const currentUserIdRef = useRef<string | null>(null);
@@ -217,13 +228,15 @@ function FinanceApp() {
   const [cryptoAssets, setCryptoAssets] = useState<CryptoAsset[]>(DEFAULT_CRYPTO_ASSETS);
   const [safetyInvestments, setSafetyInvestments] = useState<SafetyInvestment[]>([]);
 
-  const [debtItems, setDebtItems] = useState<DebtItem[]>(DEFAULT_DEBT_ITEMS);
+  const [savedDebts, setDebtItems] = useState<DebtItem[]>(DEFAULT_DEBT_ITEMS);
+  // What is left of a debt always follows from the entries that pay it.
+  const debtItems = useMemo(() => syncDebtPayments(savedDebts, transactions), [savedDebts, transactions]);
   const [loans, setLoans] = useState<Loan[]>([]);
   const [transactionSection, setTransactionSection] = useNavigationState<'records' | 'loans'>('navigation.section', 'records', 'page');
   const [quickLoanDate, setQuickLoanDate] = useNavigationState<string | null>('overlay.quickLoan', null);
 
   const [isAmountsHidden, setIsAmountsHidden] = useState<boolean>(false);
-  const [preferences, setPreferences] = useState<AppPreferences>(DEFAULT_APP_PREFERENCES);
+  const [preferences, setPreferences] = useState<AppPreferences>(openingPreferences);
   const [activeCycleStart, setActiveCycleStart] = useState('');
   const [monthlySummaries, setMonthlySummaries] = useState<MonthlyCycleSummary[]>([]);
   const [rolloverNotice, setRolloverNotice] = useState<MonthlyCycleSummary | null>(null);
@@ -304,6 +317,14 @@ function FinanceApp() {
   const [bankNoticeView, setBankNoticeView] = useNavigationState<'review' | 'setup' | null>('overlay.bankNotices', null);
   const [recordedTransfer, setRecordedTransfer] = useState<Transaction | null>(null);
   const bankNotices = useBankNotices(user && loadedUserId === user.id ? user.id : null);
+  const [payingDebtIds, setPayingDebtIds] = useState<string[]>([]);
+  const [isQrPaymentOpen, setIsQrPaymentOpen] = useNavigationState('overlay.qrPayment', false);
+  const [paidEntry, setPaidEntry] = useState<PaidEntryStart | null>(null);
+  const payByQr = phonePayments ? () => setIsQrPaymentOpen(true) : undefined;
+  const [debtEntry, setDebtEntry] = useState<DebtEntryStart | null>(null);
+  const reminders = useDebtReminders(!isAuthLoading && !user, user && loadedUserId === user.id ? debtItems : undefined, transactions, preferences.language === 'en', setPayingDebtIds);
+  const payingBill = reminders.due.find((bill) => bill.debt.id === payingDebtIds[0]);
+  const finishPaying = () => setPayingDebtIds((current) => current.slice(1));
   const [isDebtModalOpen, setIsDebtModalOpen] = useNavigationState('overlay.debts', false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useNavigationState('overlay.profile', false);
   const [isJarPlanModalOpen, setIsJarPlanModalOpen] = useNavigationState('overlay.jarPlans', false);
@@ -319,7 +340,7 @@ function FinanceApp() {
     if (expectedUserId !== undefined && currentUserIdRef.current !== expectedUserId) return;
     if (nextUser) setLogoutWarning('');
     if (nextUser?.id !== user?.id) {
-      if (user && !nextUser) books.lock(user.id);
+      if (user && !nextUser) void books.lock(user.id);
       setBooksState({ sheet: false, problem: null, conflict: false });
       navigation?.setOwner(nextUser?.id || null);
       refreshResolverRef.current?.reject(new Error('Tài khoản đã thay đổi trong lúc tải dữ liệu.'));
@@ -352,7 +373,7 @@ function FinanceApp() {
       setTransactionSection('records');
       setChartViews({});
       setIsAmountsHidden(false);
-      setPreferences(DEFAULT_APP_PREFERENCES);
+      setPreferences(openingPreferences());
       setActiveCycleStart('');
       setMonthlySummaries([]);
       setRolloverNotice(null);
@@ -374,17 +395,26 @@ function FinanceApp() {
 
   // Restore the server-side session.
   useEffect(() => {
-    authApi.me()
-      .then(({ user: currentUser }) => {
-        currentUserIdRef.current = currentUser?.id || null;
-        navigation?.setOwner(currentUser?.id || null);
-        setUser(currentUser);
-      })
-      .catch(() => {
-        currentUserIdRef.current = null;
-        setUser(null);
-      })
-      .finally(() => setIsAuthLoading(false));
+    const open = (currentUser: AuthUser | null) => {
+      currentUserIdRef.current = currentUser?.id || null;
+      navigation?.setOwner(currentUser?.id || null);
+      setUser(currentUser);
+    };
+    void (async () => {
+      const remembered = await books.remembered();
+      const session = authApi.me();
+      try {
+        // A weak signal must not hold back books that are already on this phone.
+        const { user: currentUser } = await (remembered ? Promise.race([session, new Promise<never>((_resolve, reject) => { window.setTimeout(() => reject(new Error('SLOW')), 6000); })]) : session);
+        if (remembered && remembered.id !== currentUser?.id) await books.lock(remembered.id);
+        open(currentUser);
+      } catch (error) {
+        const { status } = error as { status?: number };
+        const offline = remembered && (status === undefined || status >= 500);
+        if (offline) books.openOffline();
+        open(offline ? remembered : null);
+      } finally { setIsAuthLoading(false); }
+    })();
   }, []);
 
   // Load account data. Existing local data is imported once for a new account.
@@ -511,6 +541,7 @@ function FinanceApp() {
         const debtMigration = data.debtItems
           ? migrateLegacyDebtFees(data.debtItems)
           : { migratedItems: undefined, changed: false };
+        if (debtMigration.migratedItems) debtMigration.migratedItems = normalizeLoadedDebts(debtMigration.migratedItems, loadedTransactions);
         if (debtMigration.migratedItems) setDebtItems(debtMigration.migratedItems);
         const cycleMigrationChanged =
           !data.activeCycleStart ||
@@ -587,11 +618,29 @@ function FinanceApp() {
     saveQueueRef.current = attempt.catch((error) => { if (currentUserIdRef.current === ownerId) setDataError(error.message); });
   };
   useEffect(() => {
-    if (booksState.problem !== 'SHEET_UNAVAILABLE' || loadedUserId === null) return;
-    const timer = window.setInterval(retryBooks, 60_000);
+    if (booksState.problem !== 'SHEET_UNAVAILABLE' && booksState.problem !== 'OFFLINE' || loadedUserId === null) return;
+    const timer = window.setInterval(retryBooks, booksState.problem === 'OFFLINE' ? 20_000 : 60_000);
     window.addEventListener('online', retryBooks);
     return () => { window.clearInterval(timer); window.removeEventListener('online', retryBooks); };
   }, [booksState.problem, loadedUserId]);
+  useEffect(() => {
+    if (!offlineBooks || !user || loadedUserId !== user.id) return;
+    void books.remember(user);
+    if (navigator.onLine === false) books.lost();
+    window.addEventListener('offline', books.lost);
+    return () => window.removeEventListener('offline', books.lost);
+  }, [user, loadedUserId]);
+  // Another device changed the books: read them and add what was recorded here.
+  useEffect(() => {
+    if (!booksState.moved || loadedUserId === null || isRefreshingData) return;
+    const timer = window.setTimeout(() => { void refreshAccountData().catch(() => undefined); }, 500);
+    return () => window.clearTimeout(timer);
+  }, [booksState, loadedUserId, isRefreshingData]);
+  useEffect(() => {
+    if (!booksState.expired || !user) return;
+    setLogoutWarning('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại; khoản chưa gửi vẫn được giữ, đã mã hóa, trên máy này.');
+    handleAuthChanged(null, user.id);
+  }, [booksState.expired]);
 
   // Persist account changes (debounced).
   const queueDataSave = (ownerId: string, data: Parameters<typeof dataApi.save>[1]) => {
@@ -621,6 +670,12 @@ function FinanceApp() {
     );
     saveQueueRef.current = operation.catch(() => undefined);
     return operation;
+  };
+
+  /** An entry is saved shortly after it is made; wait for it before reading what this device holds. */
+  const settleSaves = async () => {
+    while (saveTimerRef.current !== null) await new Promise((resolve) => window.setTimeout(resolve, 50));
+    await saveQueueRef.current;
   };
 
   const refreshAccountData = async () => {
@@ -845,18 +900,14 @@ function FinanceApp() {
 
   useEffect(() => {
     const root = document.documentElement;
+    const media = window.matchMedia('(prefers-color-scheme: light)');
     const applyTheme = () => {
-      const resolvedTheme =
-        preferences.theme === 'system'
-          ? window.matchMedia('(prefers-color-scheme: light)').matches
-            ? 'light'
-            : 'dark'
-          : preferences.theme;
-      root.dataset.theme = resolvedTheme;
+      const look = lookOf(preferences.theme, media.matches);
+      applyLook(root, look);
+      rememberLook(preferences.theme, look);
       root.lang = preferences.language;
     };
     applyTheme();
-    const media = window.matchMedia('(prefers-color-scheme: light)');
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
   }, [preferences.language, preferences.theme]);
@@ -933,16 +984,16 @@ function FinanceApp() {
     return <LoadingScreen>Đang tải dữ liệu tài khoản...</LoadingScreen>;
   }
 
-  const storageSettings = isStorageOpen && <StorageSettings key={user.id} language={preferences.language} result={storageResult} conflict={booksState.conflict}
-    getCopy={() => books.copy(user.id)} getUnsynced={() => books.unsynced(user.id)} onDropUnsynced={() => books.dropUnsynced(user.id)}
+  const storageSettings = isStorageOpen && <StorageSettings key={user.id} onDevice={Boolean(offlineBooks)} language={preferences.language} result={storageResult} conflict={booksState.conflict}
+    getCopy={async () => { await settleSaves(); return books.copy(user.id); }} getUnsynced={() => books.unsynced(user.id)} onDropUnsynced={() => books.dropUnsynced(user.id)}
     onBeforeConnect={refreshAccountData}
     onConnected={async () => { await books.discard(user.id); setStorageResult('connected'); setRetryLoadAttempt((value) => value + 1); }}
     onSwitched={async () => { await books.discard(user.id); setStorageResult(null); setIsStorageOpen(false); setRetryLoadAttempt((value) => value + 1); }}
     onClose={() => { setStorageResult(null); setIsStorageOpen(false); }}/>;
 
   const unsentEntries = {
-    check: async () => { await saveQueueRef.current; return books.unsent(user.id); },
-    send: async () => { await saveQueueRef.current; await books.retry(user.id); },
+    check: async () => { await settleSaves(); return books.unsent(user.id); },
+    send: async () => { await settleSaves(); await books.retry(user.id); },
     drop: () => books.erase(user.id),
   };
 
@@ -971,7 +1022,7 @@ function FinanceApp() {
       const update = updatesById.get(jar.id);
       return update
         ? setJarCycleAllocation(
-            { ...jar, percentage: update.percentage },
+            { ...jar, percentage: update.percentage, debtCut: update.debtCut },
             update.cycleAllocation ?? update.targetBudget,
           )
         : jar;
@@ -1005,10 +1056,19 @@ function FinanceApp() {
       extraIncomes.reduce((sum, t) => sum + (t.allocations?.find(a => a.jarId === j.id)?.amount ?? 0), 0)));
     const nextJars = applyCurrentCycleSpending(mergeJarCycleAllocationUpdates(jars, withExtras), nextTransactions, preferences.monthlyResetDay);
     const nextAccounts = allocation?.bankAccounts ?? bankAccounts;
-    await queueDataSave(ownerId, { monthlyIncome: nextIncome, jars: nextJars, archivedJars,
-      activeJarPlanId: nextActiveJarPlanId, jarPlanSnapshots, transactions: nextTransactions,
-      bankAccounts: nextAccounts, cryptoAssets, safetyInvestments, debtItems, loans, isAmountsHidden,
-      preferences, activeCycleStart, monthlySummaries, customCategories });
+    const currentData = { monthlyIncome, jars, archivedJars, activeJarPlanId, jarPlanSnapshots, transactions, bankAccounts, cryptoAssets,
+      safetyInvestments, debtItems, loans, isAmountsHidden, preferences, activeCycleStart, monthlySummaries, customCategories };
+    // An autosave still waiting holds the data from before this salary; letting it run afterwards would overwrite it.
+    const hadPendingSave = saveTimerRef.current !== null;
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    try {
+      await queueDataSave(ownerId, { ...currentData, monthlyIncome: nextIncome, jars: nextJars, activeJarPlanId: nextActiveJarPlanId,
+        transactions: nextTransactions, bankAccounts: nextAccounts });
+    } catch (error) {
+      if (hadPendingSave && currentUserIdRef.current === ownerId) void queueDataSave(ownerId, currentData).catch((cause) => setDataError(cause.message));
+      throw error;
+    }
     if (currentUserIdRef.current !== ownerId) return;
     setActiveJarPlanId(nextActiveJarPlanId);
     setMonthlyIncome(nextIncome);
@@ -1227,7 +1287,10 @@ function FinanceApp() {
     }
 
     let nextTransactions = transactions;
-    for (const { previous, next } of changes) {
+    for (const change of changes) {
+      const { previous } = change;
+      if (!previous && change.next) change.next = linkDebtPayments(change.next, jars.find((jar) => jar.id === change.next!.jarId)?.code, debtItems, nextTransactions);
+      const { next } = change;
       nextTransactions = previous
         ? next
           ? nextTransactions.map((item) => item.id === previous.id ? next : item)
@@ -1661,7 +1724,7 @@ function FinanceApp() {
         onAdd={isNativeApp ? () => addFromOverview(toLocalDateKey(new Date()), 'expense') : undefined}
         onManageJars={openJarManagement}
         isManagingJars={isJarManagementOpen}
-        onOpenAI={isNativeApp && !isSimple ? openAIAdvisor : undefined}
+        onOpenAI={AI_ENABLED && isNativeApp && !isSimple ? openAIAdvisor : undefined}
         aiButtonRef={isNativeApp ? aiLauncherRef : undefined}
       />
 
@@ -1701,7 +1764,7 @@ function FinanceApp() {
         {/* Budget Alerts Banner */}
         {activeTab !== 'character' && (activeTab !== 'jars' || isJarManagementOpen && viewedPeriodId === 'CURRENT') && <BudgetAlertsBanner
           jars={jars}
-          onOpenAIAdvisor={openAIAdvisor}
+          onOpenAIAdvisor={AI_ENABLED ? openAIAdvisor : undefined}
           onOpenTransactionModal={(jarId) => {
             setSelectedTransactionJarId(jarId);
             setInitialTransactionDate(undefined);
@@ -1712,6 +1775,7 @@ function FinanceApp() {
           isAmountsHidden={isAmountsHidden}
         />}
 
+        {(activeTab === 'transactions' || activeTab === 'jars' && !isJarManagementOpen) && <DebtDueBanner bills={reminders.due} today={reminders.today} hidden={isAmountsHidden} english={preferences.language === 'en'} onPaid={(debtId) => setPayingDebtIds([debtId])}/>}
         {(activeTab === 'transactions' || activeTab === 'jars' && !isJarManagementOpen) && <BankNoticeBanner count={waitingNotices.length} language={preferences.language} onOpen={() => setBankNoticeView('review')}/>}
         {/* Tab Contents */}
         {activeTab === 'character' && <Suspense fallback={<LoadingSection>{preferences.language === 'en' ? 'Opening character profile…' : 'Đang mở hồ sơ nhân vật…'}</LoadingSection>}>
@@ -1719,10 +1783,11 @@ function FinanceApp() {
             onBack={() => selectTab('jars')} onAccount={() => setIsAuthModalOpen(true)}/>
         </Suspense>}
         {activeTab === 'jars' && !isJarManagementOpen && <Suspense fallback={<LoadingSection>{preferences.language === 'en' ? 'Loading overview…' : 'Đang tải tổng quan…'}</LoadingSection>}>
-          {isSimple ? <SimpleOverview jars={jars} transactions={transactions} bankAccounts={bankAccounts} customCategories={customCategories}
+          {isSimple ? <SimpleOverview jars={jars} jarRegistry={jarRegistry} summaries={monthlySummaries} monthlyIncome={monthlyIncome} transactions={transactions} bankAccounts={bankAccounts} customCategories={customCategories}
             resetDay={preferences.monthlyResetDay} isAmountsHidden={isAmountsHidden} onAddTransaction={addFromOverview} onEditTransaction={editFromOverview}
             onManageJars={jarId => { setFocusedJarId(jarId); setIsJarManagementOpen(true); }} onManageAccounts={() => setIsBankAccountsModalOpen(true)}
-            onSetIncome={() => setIsIncomeModalOpen(true)} onViewTransactions={() => selectTab('transactions')}
+            debts={debtItems} onManageDebts={() => setIsDebtModalOpen(true)}
+            onSetIncome={() => setIsIncomeModalOpen(true)} onViewTransactions={() => selectTab('transactions')} onPayByQr={payByQr}
             onShowFull={() => handlePreferencesChange({ ...preferences, experience: 'full' })}/> : <>
           {preferences.experience === undefined && <section data-no-translate="true" aria-label={preferences.language === 'en' ? 'New in 2.0' : 'Mới trong bản 2.0'} className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-indigo-500/40 bg-indigo-500/10 p-4">
             <p className="min-w-60 flex-1 text-sm leading-relaxed text-zinc-200"><strong className="text-white">{preferences.language === 'en' ? 'New in 2.0: Simple mode.' : 'Mới trong bản 2.0: chế độ Đơn giản.'}</strong>{' '}
@@ -1734,7 +1799,7 @@ function FinanceApp() {
             summaries={monthlySummaries} monthlyIncome={monthlyIncome} resetDay={preferences.monthlyResetDay} customCategories={customCategories} isAmountsHidden={isAmountsHidden}
             onManageJars={jarId => { setFocusedJarId(jarId); setIsJarManagementOpen(true); }}
             onManageAccounts={() => setIsBankAccountsModalOpen(true)}
-            onRecordLoan={date => setQuickLoanDate(date)}
+            onRecordLoan={date => setQuickLoanDate(date)} onPayByQr={payByQr}
             onAddTransaction={addFromOverview}
             onEditTransaction={editFromOverview}/></>}
           {quickLoanDate !== null && <LendingPanel loans={loans} transactions={transactions} jars={jars} bankAccounts={bankAccounts} hidden={isAmountsHidden} onChange={handleChangeLoan} quickEntryDate={quickLoanDate} onQuickEntryClose={() => setQuickLoanDate(null)}/>}
@@ -1760,6 +1825,7 @@ function FinanceApp() {
             }}
             onUpdateJar={handleUpdateJar}
             onOpenDebtModal={() => setIsDebtModalOpen(true)}
+            debtJarGap={getDebtJarGap(jars, debtItems)}
             isAmountsHidden={isAmountsHidden}
             onToggleHideAmounts={() => setIsAmountsHidden((prev) => !prev)}
             onOpenJarPlanSelector={() => setIsJarPlanModalOpen(true)}
@@ -1872,7 +1938,7 @@ function FinanceApp() {
       {!isNativeApp && isSimple && (activeTab !== 'jars' || isJarManagementOpen) && <button type="button" onClick={() => addFromOverview(toLocalDateKey(new Date()), 'expense')}
         aria-label={preferences.language === 'en' ? 'Record an expense' : 'Ghi một khoản chi'}
         className={`fixed bottom-4 right-4 z-40 inline-flex h-14 w-14 cursor-pointer items-center justify-center rounded-full bg-indigo-600 text-white shadow-xl transition-colors hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300 focus-visible:ring-offset-2 sm:bottom-6 sm:right-6`}><Plus className="h-7 w-7" aria-hidden="true"/></button>}
-      {!isNativeApp && !isSimple && !isAIAdvisorOpen && <button
+      {AI_ENABLED && !isNativeApp && !isSimple && !isAIAdvisorOpen && <button
         ref={aiLauncherRef}
         type="button"
         onClick={openAIAdvisor}
@@ -1894,6 +1960,7 @@ function FinanceApp() {
         bankAccounts={bankAccounts}
         salaryReceipt={currentSalary}
         externalFallbackAccountId={externalSalaryFallback}
+        debts={debtItems}
         additionalIncomeAllocations={otherCurrentIncomes.flatMap(t => t.allocations || [])}
         cycleStart={activeCycleStart}
         isAmountsHidden={isAmountsHidden}
@@ -1922,13 +1989,17 @@ function FinanceApp() {
         isOpen={isDebtModalOpen}
         onClose={() => setIsDebtModalOpen(false)}
         debtItems={debtItems}
+        transactions={transactions}
         jars={jars}
+        spareDebtJar={createDebtJar(archivedJars, new Set([...jars, ...archivedJars].map((jar) => jar.id)))}
+        onSetIncome={() => { setIsDebtModalOpen(false); setIsIncomeModalOpen(true); }}
         monthlyIncome={monthlyIncome}
         onUpdateDebts={(newDebts) => setDebtItems(newDebts)}
         onApplyNewJarAllocations={(updatedJars) => {
           setActiveJarPlanId(CUSTOM_JAR_PLAN_ID);
           setJars((current) => applyCurrentCycleSpending(
-            mergeJarCycleAllocationUpdates(current, updatedJars),
+            // A plan without a debt jar gains one with its first monthly debt.
+            [...mergeJarCycleAllocationUpdates(current, updatedJars), ...updatedJars.filter((jar) => jar.code === 'DEBT' && !current.some((item) => item.code === 'DEBT'))],
             transactions,
             preferences.monthlyResetDay,
           ));
@@ -1936,7 +2007,16 @@ function FinanceApp() {
         isAmountsHidden={isAmountsHidden}
       />
 
+      {payingBill && !isTransactionModalOpen && <DebtPaidDialog key={payingBill.debt.id} bill={payingBill} hidden={isAmountsHidden} english={preferences.language === 'en'} onClose={() => setPayingDebtIds([])}
+        onRecord={() => {
+          setSelectedTransactionJarId(jars.find((jar) => jar.code === 'DEBT')?.id || null); setInitialTransactionDate(undefined); setInitialTransactionType('expense'); setEditingTransaction(null);
+          setDebtEntry({ debtId: payingBill.debt.id, name: payingBill.debt.name, amount: payingBill.amount, once: payingBill.debt.repayment === 'once' });
+          setIsTransactionModalOpen(true); finishPaying();
+        }}
+        onDeduct={() => { setDebtItems((current) => current.map((debt) => debt.id === payingBill.debt.id ? confirmBill(debt, payingBill, reminders.today) : debt)); finishPaying(); }}/>}
       {storageSettings}
+      {isQrPaymentOpen && phonePayments && <Suspense fallback={null}><QrPayment accounts={bankAccounts} transactions={transactions} english={preferences.language === 'en'} onClose={() => setIsQrPaymentOpen(false)}
+        onRecord={(entry) => { setIsQrPaymentOpen(false); setPaidEntry(entry); addFromOverview(toLocalDateKey(new Date()), 'expense'); }}/></Suspense>}
       {bankNoticeView === 'review' && <BankNoticeReview notices={waitingNotices} transactions={transactions} jarsForDate={jarsForDate} accounts={bankAccounts} customCategories={customCategories}
         hidden={isAmountsHidden} language={preferences.language} onSave={(transaction) => commitTransactionChange(null, transaction)} onDismiss={bankNotices.dismiss}
         onAddCategory={(newCategory) => setCustomCategories((current) => [...current, newCategory])}
@@ -1950,11 +2030,14 @@ function FinanceApp() {
         isOpen={isTransactionModalOpen}
         quickEntry={preferences.entryForm !== 'full'}
         transactions={transactions}
+        debts={debtItems}
         bankAccounts={bankAccounts}
         isAmountsHidden={isAmountsHidden}
         onClose={() => {
           setIsTransactionModalOpen(false);
           setEditingTransaction(null);
+          setDebtEntry(null);
+          setPaidEntry(null);
           setInitialTransactionDate(undefined);
           setInitialTransactionType('expense');
         }}
@@ -1969,6 +2052,9 @@ function FinanceApp() {
         initialJarId={selectedTransactionJarId}
         initialDate={initialTransactionDate}
         initialType={initialTransactionType}
+        debtEntry={debtEntry}
+        paidEntry={paidEntry}
+        saveError={dataError}
         resetDay={preferences.monthlyResetDay}
         editingTransaction={editingTransaction}
         monthlySummaries={monthlySummaries}
@@ -2020,7 +2106,7 @@ function FinanceApp() {
         isAmountsHidden={isAmountsHidden}
       />
 
-      {isAIAdvisorOpen && <Suspense fallback={null}><AIAdvisorDrawer
+      {AI_ENABLED && isAIAdvisorOpen && <Suspense fallback={null}><AIAdvisorDrawer
         isOpen={isAIAdvisorOpen}
         onClose={closeAIAdvisor}
         jars={jars}

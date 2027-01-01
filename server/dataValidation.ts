@@ -97,6 +97,8 @@ function validateJars(raw: unknown, allowDuplicateCodes = false, maxItems = 100)
     if (!hasSafeText(rawJar.accountName ?? '', 100, true)) {
       return { error: 'Tên chủ tài khoản của hũ không hợp lệ' };
     }
+    if (rawJar.debtCut !== undefined && (typeof rawJar.debtCut !== 'number' || !Number.isFinite(rawJar.debtCut) ||
+      rawJar.debtCut < 0 || rawJar.debtCut > 100)) return { error: 'Phần nhường cho trả nợ của hũ không hợp lệ' };
     if (rawJar.cycleAllocation !== undefined &&
       (typeof rawJar.cycleAllocation !== 'number' || !Number.isFinite(rawJar.cycleAllocation) ||
         rawJar.cycleAllocation < 0 || rawJar.cycleAllocation > 1_000_000_000_000_000)) {
@@ -217,6 +219,14 @@ function validateTransactions(
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1_000_000_000_000_000) {
       return { error: 'Số tiền giao dịch không hợp lệ' };
     }
+    if (rawTransaction.debtPayments !== undefined) {
+      const payments = rawTransaction.debtPayments;
+      if (rawTransaction.type !== 'expense' || !Array.isArray(payments) || payments.length > 100 ||
+        payments.some((item) => !isRecord(item) || !hasSafeText(item.debtId, 100) ||
+          typeof item.amount !== 'number' || !Number.isFinite(item.amount) || item.amount <= 0) ||
+        new Set(payments.map((item) => item.debtId)).size !== payments.length ||
+        payments.reduce((sum, item) => sum + item.amount, 0) > amount + 0.01) return { error: 'Phần trừ vào khoản nợ không hợp lệ' };
+    }
     if (rawTransaction.salaryCycleStart !== undefined &&
       (!isDateKey(rawTransaction.salaryCycleStart) || !isDateKey(rawTransaction.date) ||
         String(rawTransaction.salaryCycleStart) > String(rawTransaction.date) ||
@@ -280,6 +290,7 @@ function validateTransactions(
         category: rawTransaction.category, categoryId: rawTransaction.categoryId, categoryIcon: rawTransaction.categoryIcon,
         date: rawTransaction.date, description: rawTransaction.description,
         paymentMethodCode: method.code, bankName: method.shortName,
+        ...(rawTransaction.debtPayments ? { debtPayments: rawTransaction.debtPayments } : {}),
         ...(rawTransaction.bankTransactionId ? { bankTransactionId: rawTransaction.bankTransactionId, sourceAccountNumber: account.accountNumber } : {}),
       });
       continue;
@@ -444,7 +455,7 @@ function validateOtherOptionFields(data: DataRecord, jars: DataRecord[]) {
     if (!isRecord(data.preferences) ||
       !isOneOf(data.preferences.language, ['vi', 'en']) ||
       !isOneOf(data.preferences.currency, ['VND', 'USD']) ||
-      !isOneOf(data.preferences.theme, ['dark', 'light', 'system']) ||
+      !isOneOf(data.preferences.theme, ['dark', 'light', 'mono', 'gold', 'system']) ||
       !Number.isInteger(data.preferences.monthlyResetDay) ||
       Number(data.preferences.monthlyResetDay) < 1 || Number(data.preferences.monthlyResetDay) > 31 ||
       !Number.isFinite(Number(data.preferences.usdVndRate)) || Number(data.preferences.usdVndRate) <= 0) {
@@ -498,6 +509,12 @@ function validateOtherOptionFields(data: DataRecord, jars: DataRecord[]) {
   if (data.debtItems !== undefined) {
     if (!Array.isArray(data.debtItems) || data.debtItems.some((debt) => !isRecord(debt) ||
       !isOneOf(debt.status, ['active', 'paid']) ||
+      (debt.paidBefore !== undefined && (typeof debt.paidBefore !== 'number' || !Number.isFinite(debt.paidBefore) ||
+        debt.paidBefore < 0 || debt.paidBefore > 1_000_000_000_000_000)) ||
+      (debt.paidAsOf !== undefined && !isDateKey(debt.paidAsOf)) ||
+      (debt.paidThrough !== undefined && !isDateKey(debt.paidThrough)) ||
+      (debt.repayment !== undefined && !isOneOf(debt.repayment, ['monthly', 'once'])) ||
+      (debt.settled !== undefined && debt.settled !== true) ||
       (debt.calculationMode !== undefined && !isOneOf(debt.calculationMode, ['total', 'calculated'])) ||
       (debt.conversionFeeMode !== undefined && !isOneOf(debt.conversionFeeMode, ['upfront', 'distributed'])) ||
       (debt.interestRatePeriod !== undefined && !isOneOf(debt.interestRatePeriod, ['annual', 'monthly'])) ||

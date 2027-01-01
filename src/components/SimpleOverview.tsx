@@ -1,31 +1,38 @@
 import { useMemo } from 'react';
-import { ChevronRight, Plus, Wallet } from 'lucide-react';
-import type { BankAccount, Jar, Transaction, TransactionCategory } from '../types';
-import { isLoanPrincipal, loanDescription } from '../../shared/lending';
+import { ChevronRight, CreditCard, Plus, QrCode, Wallet } from 'lucide-react';
+import type { BankAccount, DebtItem, Jar, MonthlyCycleSummary, Transaction, TransactionCategory } from '../types';
+import { loanDescription } from '../../shared/lending';
 import { findTransactionCategory } from '../constants/categories';
 import { getRuntimePreferences } from '../lib/preferences';
 import { useNavigationState } from '../hooks/useNavigationState';
 import { deduplicateBankAccounts, getBankAccountBalance } from '../utils/bankAccounts';
-import { formatVND } from '../utils/formatters';
-import { toLocalDateKey } from '../utils/monthlyCycle';
+import { formatDateVI, formatVND } from '../utils/formatters';
+import { buildAnalyticsCycles } from '../utils/analytics';
+import { fillPeriodGaps, getDashboardDays, getDashboardPeriods, getDashboardTransactions } from '../utils/dashboard';
+import { parseLocalDate, toLocalDateKey } from '../utils/monthlyCycle';
+import { getDebtJarGap, getMonthlyDebtNeed } from '../utils/debtFunding';
 import { getSpendingAllowance } from '../utils/simpleMode';
 import { CategoryIcon } from './CategoryIcon';
+import { CycleCalendar } from './CycleCalendar';
 import { localizeText } from './TranslationLayer';
 
 interface SimpleOverviewProps {
-  jars: Jar[]; transactions: Transaction[]; bankAccounts: BankAccount[]; customCategories: TransactionCategory[];
+  jars: Jar[]; jarRegistry: Jar[]; summaries: MonthlyCycleSummary[]; monthlyIncome: number; transactions: Transaction[]; bankAccounts: BankAccount[]; customCategories: TransactionCategory[];
   resetDay: number; isAmountsHidden: boolean;
   onAddTransaction: (date: string, type: 'income' | 'expense') => void;
   onEditTransaction: (transaction: Transaction) => void;
   onManageJars: (jarId?: string) => void; onManageAccounts: () => void; onSetIncome: () => void;
+  debts: DebtItem[]; onManageDebts: () => void;
   onViewTransactions: () => void; onShowFull: () => void;
+  /** Phone app only. */
+  onPayByQr?: () => void;
 }
 
 const card = 'min-w-0 rounded-3xl border border-zinc-800 bg-[#121214] p-5';
 const focus = 'cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ';
 
-export function SimpleOverview({ jars, transactions, bankAccounts, customCategories, resetDay, isAmountsHidden,
-  onAddTransaction, onEditTransaction, onManageJars, onManageAccounts, onSetIncome, onViewTransactions, onShowFull }: SimpleOverviewProps) {
+export function SimpleOverview({ jars, jarRegistry, summaries, monthlyIncome, transactions, bankAccounts, customCategories, resetDay, isAmountsHidden, debts, onManageDebts,
+  onAddTransaction, onEditTransaction, onManageJars, onManageAccounts, onSetIncome, onViewTransactions, onShowFull, onPayByQr }: SimpleOverviewProps) {
   const language = getRuntimePreferences().language;
   const t = (vi: string, en: string) => language === 'en' ? en : vi;
   const [, setPeriod] = useNavigationState('dashboard.period', 'CURRENT', 'context');
@@ -38,14 +45,28 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
   const money = (value: number) => formatVND(value, isAmountsHidden);
   const accounts = useMemo(() => deduplicateBankAccounts(bankAccounts), [bankAccounts]);
   const balance = accounts.reduce((sum, account) => sum + getBankAccountBalance(jars, account, transactions), 0);
-  const todays = transactions.filter((tx) => tx.date.slice(0, 10) === today && (tx.type !== 'transfer' || isLoanPrincipal(tx)))
-    .sort((a, b) => b.id.localeCompare(a.id));
-  const spentToday = todays.reduce((sum, tx) => sum + (tx.type === 'expense' ? tx.amount : 0), 0);
+  const [periodId, setPeriodId] = useNavigationState('simple.period', '', 'context');
+  const [day, setDay] = useNavigationState('simple.day', '', 'context'); // Empty means today, also after midnight.
+  const periods = useMemo(() => fillPeriodGaps(getDashboardPeriods(transactions, summaries, resetDay), resetDay), [transactions, summaries, resetDay, today]);
+  const period = periods.find((row) => row.id === periodId) || periods.find((row) => row.isCurrent)!;
+  const days = useMemo(() => getDashboardDays(getDashboardTransactions(transactions, period), period), [transactions, period]);
+  const cycle = useMemo(() => buildAnalyticsCycles({ jars, jarRegistry, transactions, summaries, monthlyIncome, resetDay }), [jars, jarRegistry, transactions, summaries, monthlyIncome, resetDay, today])
+    .find((row) => row.start === period.start && row.end === period.end);
+  const selectedDate = day && day >= period.start && day <= period.end ? day : period.isCurrent ? today : period.end;
+  const selectedDay = days.find((row) => row.date === selectedDate);
+  const dayEntries = [...(selectedDay?.transactions || [])].sort((a, b) => b.id.localeCompare(a.id));
+  const daySpent = (selectedDay?.expense || 0) - (selectedDay?.savings || 0);
+  const dayTitle = selectedDate === today ? t('Hôm nay', 'Today')
+    : new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'vi-VN', { weekday: 'long', day: 'numeric', month: 'long' }).format(parseLocalDate(selectedDate)!);
+  const owed = debts.reduce((sum, debt) => sum + (debt.status === 'active' ? debt.remainingAmount : 0), 0);
+  const monthlyDebt = getMonthlyDebtNeed(debts);
+  const debtGap = getDebtJarGap(jars, debts);
+  const nextDue = debts.filter((debt) => debt.status === 'active' && debt.repayment === 'once').map((debt) => debt.endMonth).sort()[0];
   const openJars = (jarId?: string) => { setPeriod('CURRENT'); onManageJars(jarId); };
 
   return <div data-no-translate="true" data-ui="simple-overview" className="mx-auto max-w-3xl space-y-4" aria-label={t('Tổng quan', 'Overview')}>
     <h1 className="sr-only">{t('Tổng quan', 'Overview')}</h1>
-    <section className="simple-hero relative isolate rounded-3xl p-6 sm:p-8" aria-label={t('Hạn mức hũ còn lại', 'Remaining jar budget')}>
+    <section className="simple-hero look-feature relative isolate rounded-3xl p-6 sm:p-8" aria-label={t('Hạn mức hũ còn lại', 'Remaining jar budget')}>
       {/* The whole card opens the jars; the two buttons sit above this layer. */}
       <button type="button" onClick={() => openJars()} aria-label={t('Xem các hũ', 'View jars')} className="absolute inset-0 z-10 cursor-pointer rounded-3xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-400"/>
       <ChevronRight size={22} className="pointer-events-none absolute right-5 top-6 opacity-80 sm:top-8" aria-hidden="true"/>
@@ -62,14 +83,19 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
       <div className="pointer-events-none relative z-20 mt-6 flex flex-wrap gap-3 [&>button]:pointer-events-auto">
         <button type="button" onClick={() => onAddTransaction(today, 'expense')} className={focus + 'simple-hero-primary inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold'}><Plus size={20} aria-hidden="true"/>{t('Ghi chi', 'Add expense')}</button>
         <button type="button" onClick={() => hasBudget ? onAddTransaction(today, 'income') : onSetIncome()} className={focus + 'simple-hero-secondary inline-flex min-h-12 flex-1 items-center justify-center rounded-2xl px-5 text-base font-bold'}>{hasBudget ? t('Ghi thu', 'Add income') : t('Nhập thu nhập', 'Enter income')}</button>
+        {onPayByQr && <button type="button" onClick={onPayByQr} className={focus + 'simple-hero-secondary inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold'}><QrCode size={20} aria-hidden="true"/>{t('Quét QR trả tiền', 'Pay by QR')}</button>}
       </div>
     </section>
 
-    <section className={card} aria-label={t('Hôm nay', 'Today')}>
-      <div className="flex items-baseline justify-between gap-3"><h2 className="text-base font-bold text-white">{t('Hôm nay', 'Today')}</h2>
-        <p className="text-sm text-zinc-400">{t('Đã tiêu', 'Spent')} <strong data-metric="today" className="tabular-nums text-zinc-200">{money(spentToday)}</strong></p></div>
-      {todays.length === 0 ? <p className="py-6 text-center text-sm text-zinc-400">{t('Hôm nay chưa ghi khoản nào.', 'Nothing recorded today.')}</p>
-        : <ul className="mt-2">{todays.map((tx) => {
+    <section className={card + ' px-4 sm:px-5'} aria-label={t('Lịch giao dịch', 'Transaction calendar')}>
+      <CycleCalendar days={days} period={period} periods={periods} cycle={cycle} jarRegistry={jarRegistry} selected={selectedDate} today={today} isAmountsHidden={isAmountsHidden}
+        onSelect={(date) => setDay(date === today ? '' : date)} onPeriod={(row) => { setPeriodId(row.isCurrent ? '' : row.id); setDay(''); }}/>
+      <div data-ui="calendar-day" className="mt-4 border-t border-zinc-800 pt-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3"><h2 aria-live="polite" className="text-base font-bold text-white">{dayTitle}</h2>
+        <p className="text-sm text-zinc-400">{t('Đã tiêu', 'Spent')} <strong data-metric="today" className="tabular-nums text-zinc-200">{money(daySpent)}</strong></p></div>
+      {(selectedDay?.savings || 0) > 0 && <p data-day-savings className="mt-1 text-sm text-zinc-400">{t('Chuyển vào tiết kiệm', 'Transfer to savings')} <strong className="tabular-nums text-zinc-200">{money(selectedDay!.savings)}</strong></p>}
+      {dayEntries.length === 0 ? <p className="py-6 text-center text-sm text-zinc-400">{selectedDate > today ? t('Ngày này chưa tới.', 'This day has not come yet.') : selectedDate === today ? t('Hôm nay chưa ghi khoản nào.', 'Nothing recorded today.') : t('Ngày này chưa ghi khoản nào.', 'Nothing recorded on this day.')}</p>
+        : <ul className="mt-2">{dayEntries.map((tx) => {
           const category = findTransactionCategory(tx.category, tx.type === 'income' ? 'income' : 'expense', undefined, customCategories, tx.categoryId);
           const name = loanDescription(tx, language === 'en') || (tx.categoryId?.startsWith('custom-') || category?.isCustom ? tx.category : localizeText(tx.category, language));
           const isIn = tx.type === 'income' || tx.loanComponent === 'principal';
@@ -80,7 +106,9 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
             <span className={'shrink-0 text-sm font-bold tabular-nums ' + (isIn ? 'text-emerald-400' : 'text-white')}>{isAmountsHidden ? money(0) : (isIn ? '+' : '−') + money(tx.amount)}</span>
           </button></li>;
         })}</ul>}
-      <button type="button" onClick={onViewTransactions} className={focus + 'mt-1 inline-flex min-h-11 items-center gap-1 rounded-xl text-sm font-bold text-indigo-300'}>{t('Xem tất cả giao dịch', 'See all transactions')}<ChevronRight size={16} aria-hidden="true"/></button>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-4"><button type="button" onClick={onViewTransactions} className={focus + 'inline-flex min-h-11 items-center gap-1 rounded-xl text-sm font-bold text-indigo-300'}>{t('Xem tất cả giao dịch', 'See all transactions')}<ChevronRight size={16} aria-hidden="true"/></button>
+        {selectedDate < today && <button type="button" onClick={() => onAddTransaction(selectedDate, 'expense')} className={focus + 'inline-flex min-h-11 items-center gap-1 rounded-xl text-sm font-bold text-indigo-300'}><Plus size={16} aria-hidden="true"/>{t('Ghi bù ngày này', 'Add to this day')}</button>}</div>
+      </div>
     </section>
 
     {total.jars.length > 0 && <section className={card} aria-label={t('Các hũ', 'Jars')}>
@@ -99,13 +127,23 @@ export function SimpleOverview({ jars, transactions, bankAccounts, customCategor
       <button type="button" onClick={() => openJars()} className={focus + 'mt-1 inline-flex min-h-11 items-center gap-1 rounded-xl text-sm font-bold text-indigo-300'}>{t('Quản lý hũ', 'Manage jars')}<ChevronRight size={16} aria-hidden="true"/></button>
     </section>}
 
+    <button type="button" data-debt-card onClick={onManageDebts} className={focus + card + ' flex w-full items-center gap-3 text-left hover:bg-zinc-800'}>
+      <CreditCard size={20} className="shrink-0 text-indigo-300" aria-hidden="true"/>
+      <span className="min-w-0 flex-1 text-sm text-zinc-400">{owed > 0 ? <>{t('Còn nợ', 'Owed')}<strong className="mt-0.5 block text-lg font-black tabular-nums text-white">{money(owed)}</strong>
+        {debtGap > 0 ? <span className="mt-0.5 block font-semibold text-amber-300">{t(`Hũ Trả nợ đang thiếu ${money(debtGap)} mỗi tháng`, `Debt jar is short by ${money(debtGap)} a month`)}</span>
+          : monthlyDebt > 0 ? <span className="mt-0.5 block">{t(`Mỗi tháng trả ${money(monthlyDebt)}, đã giữ trong hũ`, `${money(monthlyDebt)} a month, reserved in your jar`)}</span>
+          : nextDue && <span className="mt-0.5 block">{t(`Phải trả ngày ${formatDateVI(nextDue)}`, `Due on ${formatDateVI(nextDue)}`)}</span>}</>
+        : <><strong className="block text-base text-white">{t('Bạn có khoản nợ nào không?', 'Do you have any debts?')}</strong><span className="mt-0.5 block">{t('Thêm vào để app giữ sẵn tiền trả mỗi tháng.', 'Add them and the app reserves each payment.')}</span></>}</span>
+      <ChevronRight size={18} className="shrink-0 text-zinc-400" aria-hidden="true"/>
+    </button>
+
     {accounts.length > 0 && <button type="button" onClick={onManageAccounts} className={focus + card + ' flex w-full items-center gap-3 text-left hover:bg-zinc-800'}>
       <Wallet size={20} className="shrink-0 text-indigo-300" aria-hidden="true"/>
       <span className="min-w-0 flex-1 text-sm text-zinc-400">{t('Tiền trong tài khoản', 'Money in accounts')}<strong className="mt-0.5 block text-lg font-black tabular-nums text-white">{money(balance)}</strong></span>
       <ChevronRight size={18} className="shrink-0 text-zinc-400" aria-hidden="true"/>
     </button>}
 
-    <p className="px-2 text-center text-xs leading-relaxed text-zinc-400">{t('Cần lịch, biểu đồ ngày, đầu tư hoặc cho vay?', 'Need the calendar, daily chart, investments or lending?')}{' '}
+    <p className="px-2 text-center text-xs leading-relaxed text-zinc-400">{t('Cần biểu đồ ngày, đầu tư hoặc cho vay?', 'Need the daily chart, investments or lending?')}{' '}
       <button type="button" onClick={onShowFull} className={focus + 'min-h-11 font-bold text-indigo-300 underline underline-offset-4'}>{t('Chuyển sang chế độ Đầy đủ', 'Switch to Full mode')}</button></p>
   </div>;
 }

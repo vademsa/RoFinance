@@ -7,8 +7,10 @@ This is the Capacitor Android/iOS target in the RoFinance monorepo. Its screens,
 ## Current scope
 
 - Android and iOS native project scaffolds and the initial finance UI are included.
-- Email/password registration and sign-in use mobile JWT endpoints. Access tokens stay in memory; rotating refresh tokens use iOS Keychain or Android Keystore-backed storage. Financial records are not cached in WebView IndexedDB/localStorage.
-- The backend reports a revision conflict if data changed on another device. Reopen/reload the account before making further changes; automatic conflict merging is not implemented.
+- Email/password registration and sign-in use mobile JWT endpoints. Access tokens stay in memory; rotating refresh tokens use iOS Keychain or Android Keystore-backed storage. Financial records are never kept in WebView IndexedDB/localStorage.
+- The backend reports a revision conflict if data changed on another device. Changes to different parts are merged automatically; when both sides changed the same part, the phone's copy is set aside for the owner to compare.
+- The app works without a network (`offlineBooks.ts`): the latest books and unsent entries are AES-GCM encrypted and kept with Preferences, with the key in Keychain/Keystore. Unsent entries are sent once online. Signing out erases both the copy and its key.
+- Pay by QR (`phonePayments.ts`): the app reads a VietQR code with the camera or from a picture, writes a new code that carries the amount, saves it to the photo library and opens the bank's app. Bank apps accept no amount from other apps, so the owner picks that picture there. Nothing passes through a server or a third party.
 - Native Google Sign-In is implemented. It exchanges a Google ID token for the shared backend's mobile JWT session; device-specific OAuth clients must be configured before it can work on a real device. Native Apple Sign-In and Excel/PDF export are not implemented yet; use the web app for exports.
 
 ## Set up native Google Sign-In

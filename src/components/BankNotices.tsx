@@ -179,7 +179,7 @@ export function BankNoticeSetup({ accounts, language, onClose, onReceived }: { a
   };
   const last = connection?.last;
   const lastText = last && { saved: t('Đọc được, đã vào mục Chờ xác nhận.', 'Read and added for review.'), duplicate: t('Trùng thông báo đã nhận trước đó.', 'Same alert as one already received.'),
-    secret: t('Có mã xác thực nên đã bỏ, không lưu lại.', 'Contained a one-time code, so it was discarded.'), unreadable: t('Đã nhận nhưng chưa đọc được số tiền.', 'Received, but no amount could be read.'), full: t('Mục Chờ xác nhận đã đầy.', 'The review list is full.') }[last.status];
+    secret: t('Có mã xác thực nên đã bỏ, không lưu lại.', 'Contained a one-time code, so it was discarded.'), promotion: t('Thông báo quảng cáo nên đã bỏ qua.', 'A promotion, so it was skipped.'), unreadable: t('Đã nhận nhưng chưa đọc được số tiền.', 'Received, but no amount could be read.'), full: t('Mục Chờ xác nhận đã đầy.', 'The review list is full.') }[last.status];
   const steps = [
     t('Trong app ngân hàng, bật thông báo biến động số dư. Trên iPhone, vào Cài đặt → Thông báo → app ngân hàng, chọn Hiển thị bản xem trước: Luôn luôn.', 'Turn on balance alerts in the bank app. In iPhone Settings → Notifications → the bank app, set Show Previews to Always.'),
     t('Mở app Phím tắt, bấm +, chọn Tự động hóa → Thông báo, rồi chọn app ngân hàng. Đừng chọn loại Ứng dụng, vì loại đó chỉ chạy khi mở hoặc đóng app.', 'Open Shortcuts, tap +, choose Automation → Notification, then choose the bank app. Do not choose App: it only runs when the app opens or closes.'),

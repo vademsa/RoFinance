@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CategoryTotal } from '../utils/analytics';
 import { formatVND } from '../utils/formatters';
 import { getRuntimePreferences } from '../lib/preferences';
+import { DonutChart } from './DonutChart';
 import { localizeText } from './TranslationLayer';
 
 const PAGE_SIZE = 6;
 
-// Distinct leading colours; the whole chart and every legend page share this map.
-const CATEGORY_COLOURS = ['#6366f1', '#14b8a6', '#f59e0b', '#f43f5e', '#0ea5e9', '#84cc16', '#a855f7', '#f97316', '#d946ef', '#10b981', '#eab308', '#3b82f6'];
+// Distinct leading colours, chosen per theme in index.css; the chart and every legend page share them.
+const CATEGORY_COLOURS = 12;
 
 export function CategoryBreakdown({ categories, chartLabel, emptyLabel, isAmountsHidden, onViewTransactions, totalLabel, basisLabel }: {
   categories: CategoryTotal[];
@@ -21,16 +21,19 @@ export function CategoryBreakdown({ categories, chartLabel, emptyLabel, isAmount
   basisLabel?: string;
 }) {
   const [page, setPage] = useState(0);
+  const [active, setActive] = useState<string | null>(null);
   const isEnglish = getRuntimePreferences().language === 'en';
   const labels = isEnglish ? {
     total: 'Recorded total', transactions: 'transactions', categories: 'categories',
     previous: 'Previous categories', next: 'Next categories', page: 'Page',
     basis: 'Percentages use the recorded transactions in this cycle.',
+    open: 'Select the raised part to view its transactions.',
     hidden: 'Turn off Hide Amounts to view chart details.',
   } : {
     total: 'Tổng đã ghi chép', transactions: 'giao dịch', categories: 'danh mục',
     previous: 'Danh mục trước', next: 'Danh mục tiếp theo', page: 'Trang',
     basis: 'Tỷ trọng tính trên các giao dịch đã ghi chép trong chu kỳ này.',
+    open: 'Bấm vào phần đang nổi để xem giao dịch.',
     hidden: 'Tắt chế độ ẩn tiền để xem chi tiết biểu đồ.',
   };
   // Do not mount charts, tooltips or financial accessibility text in privacy mode.
@@ -42,8 +45,9 @@ export function CategoryBreakdown({ categories, chartLabel, emptyLabel, isAmount
     ...category,
     key: category.name,
     name: category.isCustom ? category.name : localizeText(category.name, isEnglish ? 'en' : 'vi'),
-    colour: CATEGORY_COLOURS[index] || `hsl(${(index * 137.508) % 360}, 65%, 48%)`,
+    colour: index < CATEGORY_COLOURS ? `var(--chart-${index + 1})` : `var(--chart-more, hsl(${(index * 137.508) % 360}, 65%, 48%))`,
   }));
+  const raised = data.find(row => row.key === active);
   const pages = Math.ceil(data.length / PAGE_SIZE);
   const currentPage = Math.min(page, pages - 1);
   const rows = data.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
@@ -58,32 +62,24 @@ export function CategoryBreakdown({ categories, chartLabel, emptyLabel, isAmount
         <span className="text-zinc-400">{totalLabel || labels.total}</span>
         <strong className="break-all font-mono text-sm text-white">{formatVND(total)}</strong>
       </div>
-      <div role="img" aria-label={chartLabel} className="mx-auto my-2 h-56 w-full max-w-xs">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart accessibilityLayer={false} aria-hidden="true">
-            <Pie data={data} dataKey="amount" nameKey="name" cx="50%" cy="50%" innerRadius={56} outerRadius={94}
-              onClick={onViewTransactions ? (_, index) => onViewTransactions(categories[index]) : undefined}
-              className={onViewTransactions ? 'cursor-pointer' : undefined}
-              paddingAngle={0} stroke="var(--chart-sector-border, #121214)" strokeWidth={1} isAnimationActive={false}>
-              {data.map(row => <Cell key={row.key} fill={row.colour} />)}
-            </Pie>
-            <Tooltip content={({ active, payload }) => {
-              const row = payload?.[0]?.payload as typeof data[number] | undefined;
-              return active && row ? (
-                <div data-no-translate="true" className="max-w-[240px] rounded-xl border border-zinc-700 bg-[#121214] p-3 text-xs shadow-xl">
-                  <p className="break-words font-semibold text-zinc-200">{row.name}</p>
-                  <p className="mt-1 font-mono text-white">{formatVND(row.amount)} · {percent(row.amount)}</p>
-                  <p className="mt-1 text-zinc-400">{transactionCount(row.count)}</p>
-                </div>
-              ) : null;
-            }} />
-          </PieChart>
-        </ResponsiveContainer>
+      <div role="img" aria-label={chartLabel} className="my-4">
+        <DonutChart slices={data} active={raised ? raised.key : null} onActive={setActive}
+          onOpen={onViewTransactions ? key => onViewTransactions(categories.find(category => category.name === key)!) : undefined}>
+          {raised ? <>
+            <span className="line-clamp-2 max-w-full break-words text-[11px] font-semibold leading-tight text-zinc-300">{raised.name}</span>
+            <strong className="mt-1 text-xl font-black leading-tight text-white">{percent(raised.amount)}</strong>
+            <span className="mt-0.5 whitespace-nowrap font-mono text-[11px] font-semibold text-zinc-200">{formatVND(raised.amount)}</span>
+          </> : <>
+            <strong className="text-2xl font-black leading-tight text-white">{data.length}</strong>
+            <span className="text-[11px] text-zinc-400">{isEnglish && data.length === 1 ? 'category' : labels.categories}</span>
+          </>}
+        </DonutChart>
       </div>
-      <p className="mb-4 text-center text-[11px] text-zinc-400">{basisLabel || labels.basis}</p>
+      <p className="mb-4 flex min-h-8 items-center justify-center text-center text-[11px] text-zinc-400">{raised && onViewTransactions ? labels.open : basisLabel || labels.basis}</p>
       <ul aria-label={chartLabel} className="space-y-3">
         {rows.map(row => (
-          <li key={row.key} className={'relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 text-xs' + (onViewTransactions ? ' rounded-lg transition-colors hover:bg-zinc-800/50' : '')}>
+          <li key={row.key} onPointerEnter={event => { if (event.pointerType === 'mouse') setActive(row.key); }} onPointerLeave={event => { if (event.pointerType === 'mouse') setActive(null); }}
+            className={'relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 text-xs' + (onViewTransactions ? ' chart-row' : '')} data-active={active === row.key}>
               <span className="flex min-w-0 items-baseline gap-2 font-semibold text-zinc-200">
                 <span aria-hidden="true" className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: row.colour }} />
                 <span className="break-words [overflow-wrap:anywhere]">{row.name}</span>

@@ -141,7 +141,7 @@ export const InvestmentDashboard: React.FC<InvestmentDashboardProps> = ({
         </div>
 
         <div className="mt-5 grid gap-3 lg:grid-cols-[1.35fr_1fr]">
-          <article className="investment-total-card relative overflow-hidden rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-500/15 via-[#18181b] to-cyan-500/10 p-4 sm:p-5">
+          <article className="investment-total-card look-feature relative overflow-hidden rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-500/15 via-[#18181b] to-cyan-500/10 p-4 sm:p-5">
             <div className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-indigo-500/15 blur-3xl" />
             <div className="relative">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-indigo-300">

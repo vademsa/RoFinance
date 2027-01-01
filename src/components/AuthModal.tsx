@@ -185,7 +185,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setIsLoading(false);
     setUnsent(remaining);
     if (!remaining) await handleSignOut();
-    else if (choice === 'send') setErrorMsg('Vẫn chưa gửi được lên Google Sheet. Thử lại sau ít phút.');
+    else if (choice === 'send') setErrorMsg('Vẫn chưa gửi được. Thử lại sau ít phút.');
   };
 
   const handleSignOut = async () => {
@@ -392,7 +392,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
               <div className="h-px bg-zinc-800" />
               {unsent && <div role="alert" className="space-y-3 rounded-xl border border-amber-500/40 p-4">
-                <p className="text-sm leading-relaxed text-zinc-200">{unsent === 'waiting' ? 'Có khoản ghi chưa gửi được lên Google Sheet. Nếu bỏ, các khoản này sẽ mất.' : 'Còn một bản chưa gửi. Bạn có thể tải về trong Cài đặt → Nơi lưu dữ liệu. Nếu bỏ, bản này sẽ mất.'}</p>
+                <p className="text-sm leading-relaxed text-zinc-200">{unsent === 'waiting' ? 'Có khoản ghi chưa gửi được. Nếu bỏ, các khoản này sẽ mất.' : 'Còn một bản chưa gửi. Bạn có thể xem trong Cài đặt → Nơi lưu dữ liệu. Nếu bỏ, bản này sẽ mất.'}</p>
                 <div className="flex flex-wrap gap-2">
                   {unsent === 'waiting' && <button type="button" disabled={isLoading} onClick={() => void requestSignOut('send')} className="min-h-11 rounded-xl bg-indigo-600 px-4 text-sm font-bold text-white hover:bg-indigo-500 disabled:opacity-50">Gửi rồi đăng xuất</button>}
                   <button type="button" disabled={isLoading} onClick={() => void requestSignOut('drop')} className="min-h-11 rounded-xl border border-rose-500/40 px-4 text-sm font-bold text-rose-300 hover:bg-rose-600/10 disabled:opacity-50">Bỏ và đăng xuất</button>

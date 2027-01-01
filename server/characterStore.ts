@@ -190,11 +190,12 @@ export class CharacterStore {
   constructor(private pool: Pool, private today: () => string = vietnamDate,
     private draw: (state: CharacterState) => { state: CharacterState; result: DrawResult } = drawCharacter, private books: FinanceBooks = appBooks) {}
   private async withOwner<T>(owner: string, action: (db: PoolClient, state: CharacterState, data: FinanceForCharacter, today: string) => Promise<T>): Promise<T> {
+    const prepared = await this.books.prepare?.(owner, { recent: true });
     const db = await this.pool.connect();
     try {
       await db.query('BEGIN');
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [owner]);
-      const finance = await this.books.read(db, owner, { recent: true });
+      const finance = await this.books.read(db, owner, { recent: true, prepared });
       const data: FinanceForCharacter = isRecord(finance.data) ? finance.data : {};
       const saved = await db.query<{ state: CharacterState }>('SELECT state FROM character_profiles WHERE user_id = $1 FOR UPDATE', [owner]);
       const today = this.today();

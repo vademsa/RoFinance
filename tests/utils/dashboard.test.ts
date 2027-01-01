@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { MonthlyCycleSummary, Transaction } from '../../src/types';
-import { dashboardDate, getDashboardCalendar, getDashboardDays, getDashboardPeriods, getDashboardTransactions, isSavingsContribution } from '../../src/utils/dashboard';
+import { dashboardDate, fillPeriodGaps, getCycleGrid, getDailyGuide, getDashboardDays, getDashboardPeriods, getDashboardTransactions, getDayLevel, isSavingsContribution } from '../../src/utils/dashboard';
 
 const tx = (id: string, type: Transaction['type'], amount: number, date: string, jarId = 'jar-a', bankAccountId?: string): Transaction =>
   ({ id, type, amount, date, jarId, bankAccountId, category: 'Synthetic custom', description: 'Synthetic' });
@@ -37,11 +37,32 @@ test('date boundaries and calendar use local saved days without rolling invalid 
   assert.deepEqual(getDashboardTransactions(rows, period).map(row => row.id), ['end', 'start']);
   assert.equal(dashboardDate('2026-02-30'), null);
   assert.equal(dashboardDate('2026-10-24T23:59:00+07:00'), '2026-10-24');
-  const calendar = getDashboardCalendar('2026-10');
-  assert.equal(calendar[0], '2026-09-28'); assert.equal(calendar[3], '2026-10-01');
-  assert.equal(calendar.indexOf('2026-10-24') % 7, 5); assert.equal(calendar.length, 35);
-  assert.deepEqual(getDashboardCalendar('invalid'), []);
-  assert.ok(getDashboardCalendar('2028-02').includes('2028-02-29'));
+  const grid = getCycleGrid({ start: '2026-09-25', end: '2026-10-24' });
+  assert.equal(grid.indexOf('2026-09-25'), 4); assert.equal(grid.indexOf('2026-10-24') % 7, 5); assert.equal(grid.length, 35);
+  assert.equal(grid.filter(Boolean).length, 30); assert.equal(new Set(grid.filter(Boolean)).size, 30);
+  assert.ok(getCycleGrid({ start: '2028-02-25', end: '2028-03-24' }).includes('2028-02-29'));
+  assert.deepEqual(getCycleGrid({ start: 'invalid', end: '2026-10-24' }), []); assert.deepEqual(getCycleGrid({ start: '2026-10-25', end: '2026-10-24' }), []);
+});
+
+test('a day is judged by the spending jars only, against the same guide all cycle long', () => {
+  const jars = [{ code: 'NEC', budget: 2_000_000 }, { code: 'PLAY', budget: 1_000_000 }, { code: 'DEBT', budget: 9_000_000 }, { code: 'SAFE', budget: 5_000_000 }];
+  const guide = getDailyGuide(jars, { start: '2026-09-25', end: '2026-10-24' });
+  assert.equal(guide, 100_000);
+  assert.equal(getDailyGuide([{ code: 'NEC', budget: null }], period), null); assert.equal(getDailyGuide([{ code: 'NEC', budget: 0 }], period), null); assert.equal(getDailyGuide([], period), null);
+  const level = (...transactions: Transaction[]) => getDayLevel({ transactions }, guide, new Set(['debt']));
+  assert.equal(level(), 'plain');
+  assert.equal(level(tx('a', 'expense', 100_000, '2026-10-01', 'nec')), 'good'); assert.equal(level(tx('a', 'expense', 100_500, '2026-10-01', 'nec')), 'over');
+  assert.equal(level(tx('a', 'expense', 200_000, '2026-10-01', 'nec')), 'over'); assert.equal(level(tx('a', 'expense', 200_500, '2026-10-01', 'nec')), 'high');
+  assert.equal(level(tx('a', 'expense', 9_000_000, '2026-10-01', 'debt'), tx('b', 'income', 9_000_000, '2026-10-01', 'nec'), tx('c', 'expense', 9_000_000, '2026-10-01', '')), 'plain');
+  assert.equal(level({ ...tx('a', 'expense', 900_000, '2026-10-01', 'nec'), categoryId: 'default-expense-ffa-savings' }, tx('b', 'expense', 5_000, '2026-10-01', 'nec')), 'good');
+  const split = (debt: number, nec: number) => level({ ...tx('a', 'expense', debt + nec, '2026-10-01', ''), allocations: [{ jarId: 'debt', amount: debt }, { jarId: 'nec', amount: nec }] });
+  assert.equal(split(30_000, 150_000), 'over'); assert.equal(split(750_000, 150_000), 'plain');
+  // The colour always fits the total the cell shows.
+  assert.equal(level(tx('a', 'expense', 20_000_000, '2026-10-01', 'debt'), tx('b', 'expense', 50_000, '2026-10-01', 'nec')), 'plain');
+  assert.equal(level(tx('a', 'expense', 20_000_000, '2026-10-01', 'debt'), tx('b', 'expense', 500_000, '2026-10-01', 'nec')), 'high');
+  assert.equal(level(tx('a', 'expense', 100_400, '2026-10-01', 'nec')), 'good'); // Shown as 100k.
+  assert.equal(getDailyGuide([{ code: 'NEC', budget: 37_200_000 }], { start: '2026-09-25', end: '2026-10-24' }), 1_200_000);
+  assert.equal(getDayLevel({ transactions: [tx('a', 'expense', 5, '2026-10-01', 'nec')] }, null, new Set()), 'plain');
 });
 
 test('old bank-only transactions are reviewable without snapshots; existing historical boundaries are retained', () => {
@@ -95,4 +116,17 @@ test('savings are a subset of recorded outflows, identified by category rather t
   assert.equal(getDashboardDays([], period).every(day => day.savings === 0), true);
   assert.equal(getDashboardDays(getDashboardTransactions(rows, period, 'outside'), period).find(day => day.date === '2026-10-01')?.savings, 200000);
   assert.equal(getDashboardDays(getDashboardTransactions(rows, { ...period, end: '2026-09-30' }), period).reduce((sum, day) => sum + day.savings, 0), 0);
+});
+
+test('cycles without records are filled in, once and without overlaps', () => {
+  const now = new Date(2027, 0, 1);
+  for (const [day, resetDay] of [['2026-09-01', 25], ['2024-01-31', 31], ['2026-11-02', 1]] as const) {
+    const found = getDashboardPeriods([tx('old', 'expense', 1, day)], [], resetDay, now), all = fillPeriodGaps(found, resetDay);
+    assert.ok(all.length > found.length); assert.ok(found.every(period => all.includes(period)));
+    for (let i = 1; i < all.length; i++) { const next = new Date(`${all[i].end}T12:00`); next.setDate(next.getDate() + 1); assert.equal(next.toLocaleDateString('sv'), all[i - 1].start); }
+  }
+  const only = getDashboardPeriods([], [], 25, now); assert.deepEqual(fillPeriodGaps(only, 25), only);
+  // A saved cycle from before the reset day changed keeps its dates.
+  const saved = [{ ...only[0] }, { id: 'kept', start: '2026-09-10', end: '2026-10-09', isCurrent: false }], all = fillPeriodGaps(saved, 25);
+  assert.deepEqual(all.map(period => `${period.start} ${period.end}`), ['2026-12-25 2027-01-24', '2026-11-25 2026-12-24', '2026-10-25 2026-11-24', '2026-10-10 2026-10-24', '2026-09-10 2026-10-09']);
 });

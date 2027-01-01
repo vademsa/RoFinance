@@ -66,7 +66,6 @@ test('overview totals, scope/account filters, calendar and old cycles remain rea
   await page.getByRole('button', { name: vi ? 'Tất cả' : 'All', exact: true }).click();
   await page.getByRole('combobox', { name: vi ? 'Tài khoản lọc giao dịch' : 'Transaction account filter', exact: true }).selectOption('ALL');
   expect(await numeric('income')).toBe('90000'); expect(await numeric('expense')).toBe('70000');
-  await page.getByRole('button', { name: vi ? 'Tháng trước trong chu kỳ' : 'Previous month in cycle', exact: true }).click();
   await page.locator(`[data-date="${previous}"]`).click();
   await expect(daily.getByText('Synthetic previous expense', { exact: true })).toBeVisible();
   await expect(daily.getByText('Synthetic previous receipt', { exact: true })).toBeVisible();
@@ -83,7 +82,6 @@ test('calendar add-income preserves the selected backdate and edit updates the o
   const { fixture, previous } = await setup(page, vi);
   const originalJars = structuredClone(fixture.finance().jars);
   await page.locator('#dashboard-cycle').selectOption(previous);
-  await page.getByRole('button', { name: vi ? 'Tháng trước trong chu kỳ' : 'Previous month in cycle', exact: true }).click();
   await page.locator(`[data-date="${previous}"]`).click();
   await page.getByRole('button', { name: vi ? 'Ghi thu' : 'Add income', exact: true }).click();
   const dialog = page.getByRole('dialog');

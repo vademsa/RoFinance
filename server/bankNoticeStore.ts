@@ -30,7 +30,7 @@ CREATE INDEX IF NOT EXISTS bank_notices_owner_idx ON bank_notices(user_id, statu
 const MAX_PENDING = 300;
 const KEEP_DAYS = 45;
 type Database = Pick<pg.Pool, 'connect'>;
-type Received = 'saved' | 'duplicate' | 'secret' | 'unreadable' | 'full';
+type Received = 'saved' | 'duplicate' | 'secret' | 'promotion' | 'unreadable' | 'full';
 
 export class BankNoticeStore {
   constructor(private readonly db: Database, private readonly secret: string) {}
@@ -80,9 +80,9 @@ export class BankNoticeStore {
         else await db.query(`INSERT INTO bank_notices (user_id, fingerprint, bank_code, direction, amount, occurred_on, description, received_at, account_tail)
           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [userId, fingerprint, bankCode, parsed.notice.direction, parsed.notice.amount, parsed.notice.date, parsed.notice.description, now, accountTail]);
       }
-      // Only text that could not be read is kept, masked, so the owner can see why.
+      // Only the latest text that was not recorded is kept, masked, so the owner can see why.
       await db.query('UPDATE bank_notice_connections SET last_at = $2, last_status = $3, last_text = $4 WHERE user_id = $1',
-        [userId, now, status, status === 'unreadable' ? maskNumbers(text).slice(0, 500) : null]);
+        [userId, now, status, status === 'unreadable' || status === 'promotion' ? maskNumbers(text).slice(0, 500) : null]);
       return status;
     });
   }

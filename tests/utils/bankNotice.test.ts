@@ -33,8 +33,35 @@ test('never takes a balance, date, phone or account number as the amount', () =>
 test('one-time codes are refused, and offers or foreign currency are not recorded', () => {
   assert.equal(read('Ma OTP cua ban la 123456 cho GD -500,000VND'), 'secret');
   assert.equal(read('Mã xác thực 998877. TK giao dịch -500,000 VND'), 'secret');
-  assert.equal(read('Ưu đãi hè: giảm ngay -50.000đ cho đơn đầu tiên'), 'unreadable');
   assert.equal(read('TK 123 GD: -12.50USD'), 'unreadable');
+});
+test('offers quoting an amount are never taken for a movement', () => {
+  for (const text of [
+    'Ưu đãi hè: giảm ngay -50.000đ cho đơn đầu tiên',
+    'Chúc mừng! Bạn nhận được 50.000đ voucher Shopee khi giao dịch qua QR',
+    'Gửi tiết kiệm online, nhận được 200.000đ vào tài khoản. Xem ngay',
+    'Giao dịch thẻ từ 1.000.000đ được hoàn tiền +200.000đ. Áp dụng đến 31/01/2027',
+    'Co hoi nhan duoc 1.000.000 VND khi gioi thieu ban mo tai khoan',
+    'Khách hàng đã nhận 2.000.000đ từ chương trình, còn bạn? Tham gia ngay',
+    'Nạp data 4G -20.000đ khi thanh toán bằng tài khoản VCB',
+    'Deal Tết: giảm -30.000đ cho giao dịch QR từ 100.000đ',
+    'Lì xì Tết: +88.000đ đang chờ bạn. Mở app để nhận',
+    'Duy trì số dư 5.000.000đ, nhận được 200.000đ. Đăng ký ngay',
+    'Nạp tài khoản 500.000đ tặng +50.000đ',
+    'Tặng bạn mới +50.000đ',
+  ]) assert.equal(read(text), 'promotion', text);
+});
+test('a real alert is kept even when it mentions an offer', () => {
+  for (const [text, amount] of [
+    ['TK 123|GD: -22,000VND 27/12/26 08:01|SD: 1,234,567VND|ND: mua voucher', 22000],
+    ['TK 1234 +50,000VND. SD: 90,000VND. Hoan tien uu dai the', 50000],
+    ['- VND 55,000\nTài khoản: 19012345678901\nSố dư: VND 3,456,789\nTHANH TOAN SHOPEE giam gia', 55000],
+    ['Tài khoản 1234 vừa giảm 30.000 VND. Số dư: 1.000.000 VND. ND: ưu đãi', 30000],
+    ['Bạn đã nhận 200.000đ từ TRAN THI B. Nội dung: li xi tet', 200000],
+    ['Tài khoản của bạn vừa tăng 200.000 VND', 200000],
+    ['Bạn đã nhận 200.000đ từ TRAN THI B. Nội dung: tặng em', 200000],
+    ['Tai khoan vua tang 200.000 VND, nhan ngay 27/12/2026', 200000],
+  ] as [string, number][]) { const result = read(text); assert.ok(typeof result === 'object', text); assert.equal(result.amount, amount); }
 });
 test('an implausible date in the note falls back to the day received', () => {
   const result = read('TK 1|GD: -22,000VND|ND: hoc phi 01/01/2020');

@@ -2,6 +2,7 @@ import {lazy, StrictMode, Suspense} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import './themes.css';
 import { isAdminPagePath } from '../shared/admin';
 import { RequiredFieldIndicators } from './components/RequiredFieldIndicators';
 

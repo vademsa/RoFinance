@@ -58,6 +58,7 @@ async function refreshAccessToken(): Promise<boolean> {
       credentials: 'omit',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
+      signal: AbortSignal.timeout(30_000),
     });
     if (response.status === 401) {
       accessToken = null;
@@ -75,7 +76,7 @@ async function refreshAccessToken(): Promise<boolean> {
 export async function mobileApiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   if (!path.startsWith('/api/')) throw new Error('Đường dẫn API không hợp lệ');
   if (!accessToken && !(await refreshAccessToken())) {
-    throw new Error('Vui lòng đăng nhập lại');
+    throw Object.assign(new Error('Vui lòng đăng nhập lại'), { status: 401 });
   }
   const send = () => fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -215,7 +216,7 @@ export const authApi = {
 export const dataApi = {
   revision: (ownerId: string) => dataRevisions.get(ownerId),
   load: async (ownerId: string) => {
-    const result = await request<{ data: Partial<LocalAppData> | null; revision: string; storage?: 'app' | 'sheet' }>('/api/data');
+    const result = await request<{ data: Partial<LocalAppData> | null; revision: string; storage?: 'app' | 'sheet' }>('/api/data', { signal: AbortSignal.timeout(90_000) });
     if (typeof result.revision !== 'string' || !/^\d+$/.test(result.revision)) {
       throw new Error('Backend chưa hỗ trợ phiên bản dữ liệu mới. Vui lòng cập nhật server.');
     }
@@ -229,6 +230,7 @@ export const dataApi = {
       method: 'PUT',
       headers: { 'If-Match': `"${revision}"` },
       body: JSON.stringify(data),
+      signal: AbortSignal.timeout(90_000),
     });
     dataRevisions.set(ownerId, result.revision);
     return result;

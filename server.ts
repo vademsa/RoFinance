@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createReleaseReader } from './server/appRelease';
 import { GoogleGenAI } from '@google/genai';
+import { AI_ENABLED } from './shared/features';
 import { rateLimit } from 'express-rate-limit';
 import {
   createSessionMiddleware,
@@ -12,7 +13,7 @@ import {
   validateCredentials,
   verifyPassword,
 } from './server/auth';
-import { getConfigValue, migrateDatabase, pool } from './server/db';
+import { getConfigValue, migrateDatabase, pool, POOL_SIZE } from './server/db';
 import {
   defaultDisplayName,
   sanitizeAvatar,
@@ -155,7 +156,8 @@ async function startServer() {
 
   app.use('/api/mobile', mobileRoutes);
   const googleSheets = new GoogleSheets(getGoogleConfig);
-  const financeStorage = new FinanceStorage(pool, process.env.SESSION_SECRET!, googleSheets);
+  const financeStorage = new FinanceStorage(pool, process.env.SESSION_SECRET!, googleSheets, POOL_SIZE);
+  financeStorage.start();
   const sheetHandoff = new SheetHandoff();
   app.use('/api/storage/browser', createSheetBrowserRouter(sheetHandoff, buildGoogleSheetUrl));
   app.use('/api/storage', createStorageRouter(financeStorage, requireAuth, async () => (await getProviderStatus()).google, async (req) => {
@@ -594,14 +596,16 @@ async function startServer() {
     res.status(500).json({ error: 'Máy chủ chưa xử lý được dữ liệu. Vui lòng thử lại.' });
   };
   app.get('/api/data', requireAuth, async (req, res) => {
+    let prepared;
+    try { prepared = await financeStorage.prepare(req.authUserId!); } catch (error) { dataFailure(res, error); return; }
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [req.authUserId]);
-      const { data, revision, storage } = await financeStorage.read(db, req.authUserId!);
+      const { data, revision, storage, problem } = await financeStorage.read(db, req.authUserId!, { prepared });
       await db.query('COMMIT');
       res.set('ETag', `"${revision}"`);
-      res.json({ data, revision, storage });
+      res.json({ data, revision, storage, ...(problem && !req.mobileSessionId ? { problem } : {}) });
     } catch (error) {
       await db.query('ROLLBACK').catch(() => undefined);
       dataFailure(res, error);
@@ -637,11 +641,14 @@ async function startServer() {
       }
       cleanData.customCategories = validation.value;
     }
+    // The phone keeps its own encrypted copy until a save arrived; only the web's wait on this server.
+    const direct = Boolean(req.mobileSessionId);
+    await financeStorage.saving(req.authUserId!, direct, async (prepared) => {
     const db = await pool.connect();
     try {
       await db.query('BEGIN');
       await db.query('SELECT pg_advisory_xact_lock(hashtext($1))', [req.authUserId]);
-      const stored = await financeStorage.read(db, req.authUserId!);
+      const stored = await financeStorage.read(db, req.authUserId!, { prepared });
       const revision = stored.revision;
       const resent = ifMatch === `"${Number(revision) - 1}"` && financeStorage.alreadySaved(stored, cleanData);
       if (resent) {
@@ -666,16 +673,17 @@ async function startServer() {
         return;
       }
       const dailyRewardGranted = await syncCharacterForSavedFinance(db, req.authUserId!, validation.value, undefined, existingData);
-      const savedRevision = await financeStorage.write(db, req.authUserId!, validation.value);
+      const savedRevision = await financeStorage.write(db, req.authUserId!, validation.value, { direct });
       await db.query('COMMIT');
       res.set('ETag', `"${savedRevision}"`);
-      res.json({ success: true, revision: savedRevision, dailyRewardGranted });
+      res.json({ success: true, revision: savedRevision, dailyRewardGranted, ...(stored.problem && !direct ? { problem: stored.problem } : {}) });
     } catch (error) {
       await db.query('ROLLBACK').catch(() => undefined);
       dataFailure(res, error);
     } finally {
       db.release();
     }
+    }).catch((error) => dataFailure(res, error));
   });
 
 
@@ -726,6 +734,7 @@ async function startServer() {
     });
   });
 
+  if (!AI_ENABLED) app.use(['/api/ai', '/api/financial-advice'], (_req, res) => { res.status(503).json({ success: false, error: 'Tính năng AI đang tạm tắt.' }); });
   // Gemini AI Financial Advisor Route
   app.use('/api/ai/category-groups', createCategoryChartRouter(requireAuth, async input => {
     const ai = await getGeminiClient();

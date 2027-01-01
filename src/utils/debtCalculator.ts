@@ -89,6 +89,7 @@ export function getEffectiveMonthlyDebtPayment(
   debt: DebtItem,
   referenceDate = new Date()
 ): number {
+  if (debt.repayment === 'once') return 0;
   const fee = debt.conversionFee || 0;
   const currentPeriod = `${referenceDate.getFullYear()}-${String(referenceDate.getMonth() + 1).padStart(2, '0')}`;
   const startPeriod = debt.startMonth?.slice(0, 7);

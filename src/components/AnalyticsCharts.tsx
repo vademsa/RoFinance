@@ -1,10 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigationState } from '../hooks/useNavigationState';
 import { lendingTotals } from '../../shared/lending';
-import {
-  Bar, CartesianGrid, ComposedChart, Line, ReferenceLine,
-  ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts';
+import { FlowChart, type FlowSeries } from './FlowChart';
 import {
   AlertTriangle, ArrowDownRight, ArrowUpRight, BarChart3, CalendarRange,
   Check, ChevronDown, FileSpreadsheet, Layers3, Pencil, Printer, Target, Wallet, X,
@@ -60,7 +57,7 @@ function MetricCard({
     cyan: 'border-cyan-500/20 bg-cyan-500/10 text-cyan-400',
   };
   return (
-    <div className={'min-w-0 rounded-2xl border p-3 sm:p-4 ' + tones[tone]}>
+    <div data-metric-tone={tone} className={'min-w-0 rounded-2xl border p-3 sm:p-4 ' + tones[tone]}>
       <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wide">
         {icon}
         <span>{label}</span>
@@ -115,6 +112,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     trend: 'Income, spending and net flow',
     budgetTrend: 'Available budget vs actual spending',
     chartView: 'Chart view',
+    barHint: 'Point at or tap a column to see its amounts.',
     cashflowTab: 'Cash flow',
     budgetTab: 'Budget vs actual',
     scrollHint: 'Swipe sideways to see more cycles.',
@@ -186,6 +184,7 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
     trend: 'Xu hướng thu, chi và dòng tiền ròng',
     budgetTrend: 'Ngân sách khả dụng so với thực chi',
     chartView: 'Kiểu biểu đồ',
+    barHint: 'Chạm vào cột để xem số tiền.',
     cashflowTab: 'Dòng tiền',
     budgetTab: 'Ngân sách / thực chi',
     scrollHint: 'Vuốt ngang để xem các chu kỳ khác.',
@@ -479,14 +478,6 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
               className={'rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ' + (chartMode === 'budget' ? 'border-indigo-500/40 bg-indigo-500/20 text-indigo-300' : 'border-zinc-700 text-zinc-400 hover:bg-zinc-800')}
             >{labels.budgetTab}</button>
           </div>
-          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-zinc-400">
-            {(chartMode === 'cashflow'
-              ? [[labels.income, '#10b981'], [labels.expense, '#fb7185'], [labels.net, '#818cf8']]
-              : [[labels.available, '#818cf8'], [labels.spent, '#fb7185']]
-            ).map(([name, color]) => (
-              <span key={name} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: color }} />{name}</span>
-            ))}
-          </div>
           {isAmountsHidden ? (
             <p className="py-24 text-center text-sm text-zinc-400">{labels.hidden}</p>
           ) : chartMode === 'budget' && !overview.cycles.some((cycle) => cycle.budget !== null) ? (
@@ -494,36 +485,11 @@ export const AnalyticsCharts: React.FC<AnalyticsChartsProps> = ({
           ) : chartMode === 'cashflow' && overview.income === 0 && overview.expense === 0 ? (
             <p className="py-24 text-center text-sm text-zinc-400">{labels.noHistory}</p>
           ) : (
-            <div className="mt-5 overflow-x-auto">
-              <div className="h-72 min-w-[620px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={chartData} margin={{ top: 6, right: 8, bottom: 4, left: 0 }}>
-                    <CartesianGrid stroke="#3f3f46" strokeDasharray="3 5" vertical={false} opacity={0.35} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#a1a1aa' }} axisLine={false} tickLine={false} />
-                    <YAxis tickFormatter={formatAxisMoney} tick={{ fontSize: 10, fill: '#a1a1aa' }} axisLine={false} tickLine={false} width={66} />
-                    <ReferenceLine y={0} stroke="#71717a" />
-                    <Tooltip
-                      labelFormatter={(_label, payload) => payload?.[0]?.payload?.period || ''}
-                      formatter={(value: number, name: string) => [formatVND(value, isAmountsHidden), name]}
-                      contentStyle={{ backgroundColor: '#18181b', border: '1px solid #3f3f46', borderRadius: 12, color: '#fff', fontSize: 12 }}
-                      labelStyle={{ color: '#e4e4e7' }}
-                    />
-                    {chartMode === 'cashflow' ? (
-                      <>
-                        <Bar dataKey="income" name={labels.income} fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={25} isAnimationActive={false} />
-                        <Bar dataKey="expense" name={labels.expense} fill="#fb7185" radius={[4, 4, 0, 0]} maxBarSize={25} isAnimationActive={false} />
-                        <Line dataKey="net" name={labels.net} stroke="#818cf8" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} type="monotone" isAnimationActive={false} />
-                      </>
-                    ) : (
-                      <>
-                        <Bar dataKey="budget" name={labels.available} fill="#818cf8" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-                        <Bar dataKey="expense" name={labels.spent} fill="#fb7185" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-                      </>
-                    )}
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
+            <FlowChart key={chartMode} data={chartData} hint={labels.barHint} titleOf={(row) => row.period} formatValue={(value) => formatVND(value, isAmountsHidden)}
+              formatAxis={formatAxisMoney} height="h-72" minWidth={overview.cycles.length > 3 ? '620px' : undefined} maxBarSize={28}
+              series={(chartMode === 'cashflow'
+                ? [{ key: 'income', name: labels.income, colour: 'var(--chart-income)' }, { key: 'expense', name: labels.expense, colour: 'var(--chart-expense)' }, { key: 'net', name: labels.net, colour: 'var(--chart-net)', line: true }]
+                : [{ key: 'budget', name: labels.available, colour: 'var(--chart-net)' }, { key: 'expense', name: labels.spent, colour: 'var(--chart-expense)' }]) as FlowSeries<typeof chartData[number]>[]} />
           )}
           {!isAmountsHidden && overview.cycles.length > 3 && <p className="mt-2 text-[10px] text-zinc-500 sm:hidden">{labels.scrollHint}</p>}
         </div>

@@ -26,6 +26,7 @@ export interface Jar {
   code: 'NEC' | 'SAFE' | 'FFA' | 'PLAY' | 'GIVE' | 'EDU' | 'DEBT' | string;
   name: string;
   percentage: number; // e.g. 40, 9.30, 9.45, 5, 10, 26.25
+  debtCut?: number; // Percentage points given up for debt payments, returned when they are no longer needed
   bankName: string;
   bankCode: BankCode;
   accountNumber: string;
@@ -78,6 +79,7 @@ export interface Transaction {
   destinationBankCode?: string;
   bankTransactionId?: string;
   allocations?: { jarId: string; amount: number }[];
+  debtPayments?: { debtId: string; amount: number }[]; // Debts this expense pays; an empty list means the user chose none.
 }
 
 export interface BankAccount {
@@ -206,7 +208,12 @@ export interface DebtItem {
   id: string;
   name: string; // e.g. "Vay mua xe", "Trả góp điện thoại"
   totalAmount: number; // e.g. 60,000,000
-  remainingAmount: number; // e.g. 30,000,000
+  remainingAmount: number; // Derived from paidBefore and the entries linked to this debt; see syncDebtPayments.
+  paidBefore?: number; // Paid without a linked entry, e.g. before payments were tracked
+  paidAsOf?: string; // Day paidBefore was last set; older entries are already part of it
+  paidThrough?: string; // Latest due date confirmed as paid without an entry; its reminders stop
+  repayment?: 'monthly' | 'once'; // Older debts without it are paid monthly; 'once' is due in full on endMonth
+  settled?: true; // Marked as paid off by hand
   startMonth: string; // ISO date ("2026-01-15"); legacy "YYYY-MM" remains supported
   endMonth: string; // ISO date ("2026-12-15"); legacy "YYYY-MM" remains supported
   monthlyPayment: number; // e.g. 5,000,000

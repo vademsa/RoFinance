@@ -7,8 +7,10 @@
 ## Phạm vi hiện tại
 
 - Đã có cấu trúc dự án Android/iOS và giao diện tài chính ban đầu.
-- Đăng ký/đăng nhập email và mật khẩu dùng JWT mobile. Access token chỉ ở bộ nhớ; refresh token được xoay và lưu bằng iOS Keychain hoặc kho bảo mật dựa trên Android Keystore. Dữ liệu tài chính không được cache trong IndexedDB/localStorage của WebView.
-- Backend báo xung đột phiên bản khi thiết bị khác sửa dữ liệu. Cần tải lại tài khoản trước khi sửa tiếp; chưa có tự động gộp xung đột.
+- Đăng ký/đăng nhập email và mật khẩu dùng JWT mobile. Access token chỉ ở bộ nhớ; refresh token được xoay và lưu bằng iOS Keychain hoặc kho bảo mật dựa trên Android Keystore. Dữ liệu tài chính không nằm trong IndexedDB/localStorage của WebView.
+- Backend báo xung đột phiên bản khi thiết bị khác sửa dữ liệu. App tự gộp khi hai bên sửa những phần khác nhau; nếu cùng sửa một phần, bản trên điện thoại được giữ riêng để chủ sổ đối chiếu.
+- Dùng được khi không có mạng (`offlineBooks.ts`): sổ mới nhất và khoản chưa gửi được mã hóa AES-GCM rồi lưu bằng Preferences, khóa nằm trong Keychain/Keystore. Khoản chưa gửi tự gửi khi có mạng. Đăng xuất là xóa cả bản lưu và khóa.
+- Quét QR trả tiền (`phonePayments.ts`): app đọc mã VietQR bằng camera hoặc từ ảnh, tạo mã mới có số tiền, lưu vào thư viện ảnh rồi mở app ngân hàng. App ngân hàng không nhận số tiền từ app khác, nên người dùng chọn ảnh đó trong app ngân hàng. Không dữ liệu nào đi qua máy chủ hay bên thứ ba.
 - Đã triển khai đăng nhập Google native: app đổi Google ID token lấy phiên JWT mobile từ backend chung. Cần cấu hình OAuth client riêng cho thiết bị trước khi dùng thật. Chưa có đăng nhập Apple native và xuất Excel/PDF native; dùng bản web để xuất báo cáo.
 
 ## Cấu hình đăng nhập Google native

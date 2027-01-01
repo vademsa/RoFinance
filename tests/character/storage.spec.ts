@@ -94,7 +94,7 @@ test('unsent entries are sealed on this device only while Google is unreachable'
   await expect(page.getByText('Có khoản ghi chưa gửi được')).toBeVisible();
   await page.screenshot({ path: info.outputPath('sign-out.png') });
   await page.getByRole('button', { name: 'Gửi rồi đăng xuất' }).click();
-  await expect(page.getByText('Vẫn chưa gửi được lên Google Sheet.')).toBeVisible();
+  await expect(page.getByText('Vẫn chưa gửi được.')).toBeVisible();
   expect(loggedOut).toBe(0);
   await page.getByRole('button', { name: 'Ở lại' }).click();
   await page.keyboard.press('Escape');
@@ -147,4 +147,48 @@ test('the phone app waits for the browser, explains a refusal, then confirms the
   await expect(page.getByText('Đã kết nối Google Sheet.')).toBeVisible();
   await expect(page.locator('[data-storage-mode="sheet"]')).toBeVisible();
   expect(opened).toEqual(['vi', 'vi']);
+});
+
+test('an entry made just before the move to app storage goes along', async ({ page }, info) => {
+  const api = await characterFixture(page, { language: 'vi', experience: 'simple', entryForm: 'quick', light: info.project.name === 'phone-light' });
+  const moved: any[] = []; let storage = 'sheet', ended = false;
+  await page.context().route('**/api/storage', (route) => route.fulfill({ json: storage === 'sheet' ? sheetStatus : appStatus }));
+  await page.context().route('**/api/storage/device-key', (route) => route.fulfill({ json: { key: Buffer.alloc(32, 7).toString('base64') } }));
+  await page.context().route('**/api/storage/app', (route) => {
+    const body = route.request().postDataJSON(); moved.push(body);
+    if (!body.data) return route.fulfill({ status: 409, json: { error: 'x', code: 'SHEET_RECONNECT' } });
+    storage = 'app'; ended = false; return route.fulfill({ json: { success: true } });
+  });
+  await page.context().route('**/api/data', async (route) => {
+    if (ended) { await new Promise((resolve) => setTimeout(resolve, 2500)); return route.fulfill({ status: 503, json: { error: 'x', code: 'SHEET_RECONNECT' } }).catch(() => undefined); }
+    if (route.request().method() === 'PUT') return route.fulfill({ json: { success: true, revision: '1', dailyRewardGranted: false } });
+    return route.fulfill({ json: { data: api.finance(), revision: '1', storage } });
+  });
+  await page.goto('/');
+  await expect(page.locator('[data-ui="simple-overview"]')).toBeVisible();
+  await page.waitForTimeout(800);
+  ended = true;
+  const banner = page.locator('[data-ui="storage-banner"]');
+  const add = async (amount: string) => {
+    await page.getByRole('button', { name: 'Ghi chi', exact: true }).click();
+    const form = page.getByRole('dialog');
+    await form.locator('#transaction-amount').fill(amount);
+    await form.getByRole('button', { name: 'Mục khác…' }).click();
+    await form.locator('[data-ui="category-picker-trigger"]').click();
+    await page.locator('[data-ui="category-picker-option"]').filter({ hasText: 'Học phí' }).click();
+    await form.getByRole('button', { name: 'Lưu Giao Dịch' }).click();
+    await expect(form).toHaveCount(0);
+  };
+  await add('45000');
+  await expect(banner).toBeVisible();
+  await add('46000'); // Its own save is still on the way during the move below.
+  await banner.getByRole('button', { name: 'Xử lý' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Nơi lưu dữ liệu' });
+  await dialog.getByRole('button', { name: 'Chuyển về máy chủ RoFinance…' }).click();
+  await dialog.getByRole('button', { name: 'Chuyển', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Dùng bản trên máy này…' }).click();
+  await dialog.getByRole('button', { name: 'Chuyển', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  const amounts = moved[1].data.transactions.map((item: any) => item.amount);
+  expect(amounts).toContain(45000); expect(amounts).toContain(46000);
 });

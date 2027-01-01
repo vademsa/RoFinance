@@ -7,12 +7,12 @@ export interface ParsedBankNotice {
   date: string;
   description: string;
 }
-export type BankNoticeOutcome = { status: 'ok'; notice: ParsedBankNotice } | { status: 'secret' | 'unreadable' };
+export type BankNoticeOutcome = { status: 'ok'; notice: ParsedBankNotice } | { status: 'secret' | 'promotion' | 'unreadable' };
 
 export interface PendingBankNotice extends ParsedBankNotice { id: string; bankCode: string | null; accountTail?: string | null; receivedAt: string }
 export interface BankNoticeConnection {
   url: string | null;
-  last: { at: string; status: 'saved' | 'duplicate' | 'secret' | 'unreadable' | 'full'; text: string | null } | null;
+  last: { at: string; status: 'saved' | 'duplicate' | 'secret' | 'promotion' | 'unreadable' | 'full'; text: string | null } | null;
 }
 
 export const NOTICE_REFERENCE_PREFIX = 'notice:';
@@ -31,8 +31,22 @@ const IN_WORDS = 'vừa tăng|phát sinh tăng|đã nhận|nhận được|ghi c
 const OUT_WORDS = 'vừa giảm|phát sinh giảm|bị trừ|đã trừ|ghi nợ|tiền ra|đã chuyển|chuyển tiền thành công|thanh toán thành công|vua giam|bi tru|da tru|ghi no|tien ra|da chuyen|chuyen tien thanh cong|thanh toan thanh cong';
 const WORDED = new RegExp(String.raw`(?:(${IN_WORDS})|(${OUT_WORDS}))[^\d]{0,40}?(?:(?:VND|VNĐ)\s*(${NUMBER})|(${NUMBER})\s*${CURRENCY})`, 'iu');
 const SECRET = /(?<![\p{L}])OTP(?![\p{L}])|mã xác thực|ma xac thuc|mã xác nhận|ma xac nhan|mật khẩu|mat khau|smart otp|verification code|passcode/iu;
-const PROMOTION = /khuyến mãi|khuyen mai|ưu đãi|uu dai|voucher|hoàn tiền đến|giảm giá|giam gia|trả góp 0|quà tặng/iu;
-const ACCOUNT_CUE = /số dư|so du|(?<![\p{L}])SD(?![\p{L}])|(?<![\p{L}])TK(?![\p{L}])|tài khoản|tai khoan|(?<![\p{L}])GD(?![\p{L}])|giao dịch|giao dich/iu;
+/** Matched without accents, because banks send both spellings. */
+const PROMOTION = /(?<![A-Z])(?:KHUYEN MAI|UU DAI|E?-?VOUCHER|HOAN TIEN|HOAN DEN|GIAM GIA|GIAM NGAY|TRA GOP 0|QUA TANG|LI XI|TRUNG THUONG|TRUNG NGAY|CO HOI|CHUONG TRINH|THAM GIA|AP DUNG|DANG KY|GIOI THIEU|CHUC MUNG|MIEN PHI|LAI SUAT|DEAL|DATA [345]G|(?:XEM|MO|NHAN|VAY|GUI|NAP|KHAM PHA|TRAI NGHIEM|SAN|MUA) NGAY(?!\s*:?\s*\d{1,2}[/-])|DANG CHO|MO (?:APP|THE|TAI KHOAN)|KHI (?:MO|GIAO DICH|THANH TOAN|CHI TIEU|NAP|MUA|GUI|LIEN KET))(?![A-Z])|HTTPS?:|BIT\.LY/;
+/** What only a real balance alert states: an account number, a labelled balance or a labelled movement. */
+const ALERT_PROOF = /(?<![A-Z])(?:TK|STK|TAI KHOAN)(?:\s+[A-Z]{2,12})?(?:\s+SO)?\s*[:.]?\s*(?=[X*•]*\d)[\dX*•]{3,}(?![\dX*•]|[.,]\d|\s*(?:VND|DONG|D|K|TRIEU|TR)(?![A-Z]))|(?<![A-Z])(?:SO DU(?: [A-Z ]{2,12})?|SDKD|SD)\s*:\s*(?:VND\s*)?[+-]?\d|(?<![A-Z])(?:GD|PS|GIAO DICH)\s*:\s*[+\-−–]\s*(?:VND\s*)?\d/;
+const NOTE_START = /(?:NOI DUNG|DIEN GIAI|MO TA|(?<![A-Z])ND|(?<![A-Z])REF|(?<![A-Z])GD\s*:\s*(?![+\-\d]))/;
+const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase();
+/** The part the bank wrote; what follows is the customer's own transfer note. */
+const beforeNote = (text: string) => text.slice(0, NOTE_START.exec(text)?.index ?? text.length);
+
+/** An offer may quote any amount, so one without proof of a movement is dropped.
+ * A real alert stays a real alert even when its note mentions a voucher. */
+function isPromotion(text: string) {
+  const head = beforeNote(plain(text));
+  // Without accents "tặng" (gift) would read the same as "tăng" (increase).
+  return (PROMOTION.test(head) || /(?<!\p{L})tặng(?!\p{L})/iu.test(text.slice(0, head.length))) && !ALERT_PROOF.test(head);
+}
 
 /** Vietnamese amounts have no meaningful decimals; ",00" or ".00" is dropped. */
 function toAmount(raw: string) {
@@ -71,7 +85,7 @@ function noticeDescription(text: string) {
 export function parseBankNotice(raw: string, received: Date): BankNoticeOutcome {
   const text = raw.normalize('NFC').replace(/\r/g, '').replace(/[\u00a0\u202f]/g, ' ').slice(0, MAX_NOTICE_LENGTH).trim();
   if (SECRET.test(text)) return { status: 'secret' };
-  if (PROMOTION.test(text) && !ACCOUNT_CUE.test(text)) return { status: 'unreadable' };
+  if (isPromotion(text)) return { status: 'promotion' };
   const withoutBalance = text.replace(BALANCE, ' ');
   let direction: ParsedBankNotice['direction'] | null = null;
   let amount = 0;
@@ -93,16 +107,14 @@ export function parseBankNotice(raw: string, received: Date): BankNoticeOutcome 
   return { status: 'ok', notice: { direction, amount, date: noticeDate(text, received), description: noticeDescription(text) } };
 }
 
-const plain = (text: string) => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toUpperCase();
 const BANK_WORDS = BANK_OPTIONS.flatMap((bank) => [...new Set([bank.code, plain(bank.shortName).replace(/^VI /, ''), plain(bank.shortName).replace(/\s/g, '')])]
   .map((word) => ({ word, code: bank.code as string }))).sort((a, b) => b.word.length - a.word.length);
-const NOTE_START = /(?:NOI DUNG|DIEN GIAI|MO TA|(?<![A-Z])ND|(?<![A-Z])REF|(?<![A-Z])GD\s*:\s*(?![+\-\d]))/;
 
 /** Which of the owner's accounts an alert is about. The transfer note may name
  * the other side, so only the part before it is read. */
 export function readNoticeAccount(raw: string): { bankCode: string | null; accountTail: string | null } {
   const text = plain(raw.normalize('NFC')).replace(/[\u00a0\u202f]/g, ' ');
-  const head = text.slice(0, NOTE_START.exec(text)?.index ?? text.length);
+  const head = beforeNote(text);
   const own = /(?<![A-Z])(?:TK|TAI KHOAN|STK)(?:\s+(?!SO\b)([A-Z]{2,12}))?(?:\s+SO)?\s*[:.]?\s*((?:[\dX*•.]\s?){0,20}\d{3,})?/.exec(head);
   const first = head.split('\n')[0].replace(/[^A-Z0-9 ]/g, ' ').trim();
   const named = (value: string) => BANK_WORDS.find(({ word }) => value === word)?.code;

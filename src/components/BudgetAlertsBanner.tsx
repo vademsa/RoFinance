@@ -5,7 +5,7 @@ import { formatVND } from '../utils/formatters';
 
 interface BudgetAlertsBannerProps {
   jars: Jar[];
-  onOpenAIAdvisor: () => void;
+  onOpenAIAdvisor?: () => void;
   onOpenTransactionModal: (jarId: string) => void;
   isAmountsHidden?: boolean;
 }
@@ -72,7 +72,7 @@ export const BudgetAlertsBanner: React.FC<BudgetAlertsBannerProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center space-x-2 shrink-0">
+            {onOpenAIAdvisor && <div className="flex items-center space-x-2 shrink-0">
               <button
                 onClick={onOpenAIAdvisor}
                 className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center space-x-1.5"
@@ -80,7 +80,7 @@ export const BudgetAlertsBanner: React.FC<BudgetAlertsBannerProps> = ({
                 <span>Tư Vấn AI</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
-            </div>
+            </div>}
           </div>
         );
       })}

@@ -5,6 +5,7 @@ async function setup(page: Page, vi: boolean, hash = '') {
   const fixture = await characterFixture(page, { light: vi, language: vi ? 'vi' : 'en' });
   await page.goto('/' + hash);
   await expect(page.getByRole('heading', { name: vi ? 'Tổng quan' : 'Overview', exact: true })).toBeVisible();
+  await expect.poll(() => fixture.writes()).toBeGreaterThan(0); // The first automatic save.
   await page.waitForTimeout(600);
   return fixture;
 }

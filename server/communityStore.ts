@@ -75,6 +75,7 @@ export class CommunityStore {
     const input = requireKeys(body, ['planId', 'requestId', 'expectedRevision'], ['planId', 'requestId', 'expectedRevision']);
     const planId = validateRequestId(input.planId), requestId = validateRequestId(input.requestId);
     if (typeof input.expectedRevision !== 'string' || !/^\d{1,20}$/.test(input.expectedRevision)) throw new CharacterError('INVALID_REVISION');
+    const prepared = await this.books.prepare?.(owner);
     const db = await this.pool.connect();
     try {
       await db.query('BEGIN');
@@ -84,7 +85,7 @@ export class CommunityStore {
       // Sort actual lock keys, including hash collisions, to prevent reciprocal-adoption deadlocks.
       const locks = await db.query('SELECT DISTINCT hashtext(v)::bigint AS key FROM unnest($1::text[]) v ORDER BY key', [[owner, author]]);
       for (const lock of locks.rows) await db.query('SELECT pg_advisory_xact_lock($1::bigint)', [lock.key]);
-      const finance = await this.books.read(db, owner);
+      const finance = await this.books.read(db, owner, { prepared });
       const receipt = await db.query('SELECT plan_id,rewarded FROM community_plan_actions WHERE user_id=$1 AND request_id=$2', [owner, requestId]);
       if (receipt.rows[0]) {
         if (receipt.rows[0].plan_id !== planId) throw new CharacterError('REQUEST_ID_CONFLICT', 409);

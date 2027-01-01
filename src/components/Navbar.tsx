@@ -20,7 +20,8 @@ import {
   Plus,
   Sparkles,
 } from 'lucide-react';
-import type { AppPreferences } from '../lib/preferences';
+import type { AppPreferences, AppTheme } from '../lib/preferences';
+import { lookOf } from '../lib/theme';
 import { isNativeApp, type AuthUser } from '@platform';
 import {
   formatCycleDate,
@@ -68,9 +69,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isSimple = preferences.experience === 'simple';
   const [isSettingsOpen, setIsSettingsOpen] = useNavigationState('overlay.settings', false);
   const [resolvedTheme, setResolvedTheme] = useState<'dark' | 'light'>(() =>
-    preferences.theme === 'system'
-      ? window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
-      : preferences.theme
+    lookOf(preferences.theme, window.matchMedia('(prefers-color-scheme: light)').matches).base
   );
   const [resetDayDraft, setResetDayDraft] = useState(String(preferences.monthlyResetDay));
   const settingsCloseRef = useRef<HTMLButtonElement>(null);
@@ -94,9 +93,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: light)');
     const updateResolvedTheme = () => setResolvedTheme(
-      preferences.theme === 'system'
-        ? media.matches ? 'light' : 'dark'
-        : preferences.theme
+      lookOf(preferences.theme, media.matches).base
     );
     updateResolvedTheme();
     media.addEventListener('change', updateResolvedTheme);
@@ -348,12 +345,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   </div>
                 </label>
               )}
-              <SettingChoice
-                label="Giao diện / Appearance"
-                options={[['dark', 'Tối'], ['light', 'Sáng'], ['system', 'Tự động']]}
-                value={preferences.theme}
-                onChange={(theme) => onPreferencesChange({ ...preferences, theme: theme as 'dark' | 'light' | 'system' })}
-              />
+              <ThemeChoice value={preferences.theme} onChange={(theme) => onPreferencesChange({ ...preferences, theme })} />
               <div className="rounded-2xl border border-indigo-500/25 bg-indigo-500/10 p-4">
                 <div className="flex items-start gap-3">
                   <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-300">
@@ -412,6 +404,30 @@ export const Navbar: React.FC<NavbarProps> = ({
       )}
     </header>
   );
+};
+
+/** Page, accent and text colour of each look, shown before it is chosen. */
+const THEMES: [AppTheme, string, [string, string, string]][] = [
+  ['dark', 'Tối', ['#121214', '#5a55e3', '#f4f4f5']],
+  ['light', 'Sáng', ['#ffffff', '#5522f5', '#10142e']],
+  ['mono', 'Đen trắng', ['#000000', '#ffffff', '#909090']],
+  ['gold', 'Đen vàng', ['#131313', '#d9b27a', '#f3e2c6']],
+];
+
+const ThemeChoice = ({ value, onChange }: { value: AppTheme; onChange: (theme: AppTheme) => void }) => {
+  const option = (active: boolean) => `flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${active
+    ? 'bg-indigo-600 border-indigo-500 text-white' : 'bg-[#121214] border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-white'}`;
+  return <div role="group" aria-label="Giao diện / Appearance" data-ui="theme-choice">
+    <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 mb-2">Giao diện / Appearance</div>
+    <div className="grid grid-cols-2 gap-2">
+      {THEMES.map(([theme, label, [page, accent, ink]]) => <button key={theme} type="button" data-theme-option={theme} aria-pressed={value === theme} onClick={() => onChange(theme)} className={option(value === theme)}>
+        <svg viewBox="0 0 28 20" className="h-5 w-7 shrink-0" aria-hidden="true">
+          <rect x=".5" y=".5" width="27" height="19" rx="4.5" fill={page} stroke="#8f8f8f"/>
+          <rect x="4" y="5" width="10" height="2.5" rx="1.25" fill={ink}/><rect x="4" y="11" width="20" height="4.5" rx="2.25" fill={accent}/>
+        </svg><span>{label}</span></button>)}
+      <button type="button" data-theme-option="system" aria-pressed={value === 'system'} onClick={() => onChange('system')} className={option(value === 'system') + ' col-span-2 justify-center'}><span>Tự động theo thiết bị</span></button>
+    </div>
+  </div>;
 };
 
 const SettingChoice = ({
@@ -490,9 +506,10 @@ const ProfileAction = ({
       onClick={onClick}
       aria-label={label}
       data-no-translate="true"
+      data-ui="account-button"
       className="group relative flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 transition-colors hover:bg-emerald-500/20 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 xl:w-auto xl:max-w-40 xl:justify-start xl:gap-2 xl:px-1.5 xl:pr-3"
     >
-      <span className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-emerald-500/15 text-[10px] font-black">
+      <span data-avatar className="relative flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-emerald-500/15 text-[10px] font-black">
         <span aria-hidden="true">{getProfileInitials(user?.displayName)}</span>
         {user?.avatarUrl && (
           <img

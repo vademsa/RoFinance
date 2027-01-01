@@ -10,10 +10,11 @@ const { Pool } = pg;
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error('DATABASE_URL chưa được cấu hình');
 
+export const POOL_SIZE = Number(process.env.DATABASE_POOL_SIZE || 20);
 export const pool = new Pool({
   connectionString,
   ssl: process.env.DATABASE_SSL === 'false' ? false : { rejectUnauthorized: false },
-  max: Number(process.env.DATABASE_POOL_SIZE || 10),
+  max: POOL_SIZE,
 });
 
 export async function migrateDatabase() {

@@ -1,0 +1,132 @@
+@import '@fontsource/be-vietnam-pro/400.css';
+@import '@fontsource/be-vietnam-pro/500.css';
+@import '@fontsource/be-vietnam-pro/600.css';
+@import '@fontsource/be-vietnam-pro/700.css';
+
+/* Two extra looks on the dark base (`data-theme='dark'`):
+ *   mono = exchange style, after OKX: pure black, flat #121212 cards, white pill buttons.
+ *   gold = private-bank style, after VCB Priority: charcoal, champagne words and icons, and a
+ *          bronze glass card with fine line work. Gold is never a large flat fill.
+ * Each look only fills in the --p-* surfaces and the colour scales; the rules below are shared. */
+
+html[data-palette='mono'] {
+  --p-page: #000000; --p-card: #121212; --p-tile: #1c1c1d; --p-control: #232526; --p-line: #2a2a2b; --p-line-strong: #454546; --p-ink: #ffffff; --p-field: #1c1c1d;
+  --p-chosen: #454546; --p-chosen-ink: #ffffff; --p-chosen-line: #454546; --p-main: #ffffff; --p-main-hover: #dedede; --on-accent: #000000;
+  --color-indigo-50: #ffffff; --color-indigo-100: #ffffff; --color-indigo-200: #f0f0f0; --color-indigo-300: #ffffff; --color-indigo-400: #e6e6e6;
+  --color-indigo-500: #ffffff; --color-indigo-600: #ffffff; --color-indigo-700: #dedede; --color-indigo-900: #2e2e2e; --color-indigo-950: #000000;
+  --color-emerald-100: #d4f5e0; --color-emerald-200: #a5e6bd; --color-emerald-300: #5fd48a; --color-emerald-400: #3ecb72; --color-emerald-500: #31bd65; --color-emerald-600: #1b7f41; --color-emerald-950: #07170d;
+  --color-rose-100: #ffdde3; --color-rose-200: #ffb9c4; --color-rose-300: #ff8297; --color-rose-400: #f7607a; --color-rose-500: #eb4763; --color-rose-600: #cc2f4b; --color-rose-950: #1f090e;
+  --color-zinc-100: #ffffff; --color-zinc-200: #ededee; --color-zinc-300: #c6c6c7; --color-zinc-400: #a8a8a9; --color-zinc-500: #949495;
+  --color-zinc-600: #5c5c5d; --color-zinc-700: #454546; --color-zinc-800: #2a2a2b; --color-zinc-900: #161616; --color-zinc-950: #0a0a0a;
+  --chart-income: #31bd65; --chart-expense: #eb4763; --chart-net: #ffffff; --chart-1: #ffffff;
+  --hero-button-text: #000000; --char-ring: #ffffff; --char-tile: #232526;
+}
+html[data-palette='gold'] {
+  --p-page: #0b0c0d; --p-card: #161718; --p-tile: #1f2021; --p-control: #272829; --p-line: #2e2e2f; --p-line-strong: #4b4743; --p-ink: #f8f3ec; --p-field: #101112;
+  --p-chosen: #2b2927; --p-chosen-ink: #f3dbb4; --p-chosen-line: #c39a67; --on-accent: #20160b;
+  --p-main: linear-gradient(110deg, #f6e2bf, #dfb983 55%, #c4955c); --p-main-hover: linear-gradient(110deg, #fdf0d8, #e9c896 55%, #d1a46c);
+  --color-indigo-50: #fdf6ea; --color-indigo-100: #f9ead0; --color-indigo-200: #f3dbb4; --color-indigo-300: #e8c798; --color-indigo-400: #dfb983;
+  --color-indigo-500: #d6ac75; --color-indigo-600: #dfb983; --color-indigo-700: #b98a54; --color-indigo-900: #3a3633; --color-indigo-950: #161514;
+  --color-emerald-100: #d6f3e2; --color-emerald-200: #aee5c5; --color-emerald-300: #84d8a8; --color-emerald-400: #5fcb90; --color-emerald-500: #43b679; --color-emerald-600: #1d7549; --color-emerald-950: #0c1a13;
+  --color-rose-100: #fde0df; --color-rose-200: #fbc1c0; --color-rose-300: #f79c9c; --color-rose-400: #f27e80; --color-rose-500: #e2595f; --color-rose-600: #b93940; --color-rose-950: #211113;
+  --color-amber-300: #f6d08f; --color-amber-400: #f0bd6c; --color-amber-500: #e0a24a; --color-amber-950: #1f1810;
+  --color-zinc-100: #f8f3ec; --color-zinc-200: #ece6de; --color-zinc-300: #d3ccc3; --color-zinc-400: #b3aca4; --color-zinc-500: #9f9890;
+  --color-zinc-600: #625d58; --color-zinc-700: #4b4743; --color-zinc-800: #2e2e2f; --color-zinc-900: #1b1b1c; --color-zinc-950: #101011;
+  --chart-income: #43b679; --chart-expense: #e2595f; --chart-net: #dfb983; --chart-1: #dfb983; --chart-3: #7b93e8;
+  --hero-button-text: #20160b; --char-ring: #dfb983; --char-tile: #272829;
+}
+html[data-palette] {
+  --color-cyan-100: var(--color-zinc-100); --color-cyan-200: var(--color-zinc-200); --color-cyan-300: var(--color-indigo-300); --color-cyan-400: var(--color-indigo-300); --color-cyan-500: var(--color-zinc-400); --color-cyan-600: var(--color-indigo-600);
+  --color-sky-300: var(--color-zinc-300); --color-sky-400: var(--color-zinc-300); --color-sky-500: var(--color-zinc-400);
+  --color-blue-200: var(--color-zinc-200); --color-blue-300: var(--color-zinc-300); --color-blue-500: var(--color-zinc-400); --color-purple-400: var(--color-zinc-300); --color-purple-500: var(--color-zinc-400);
+  --chart-surface: var(--p-card); --chart-row: var(--p-control); --chart-grid: var(--p-line); --chart-baseline: var(--p-line-strong); --overview-chart-text: var(--color-zinc-400);
+}
+
+/* ---------- Type: one clean face, figures included, instead of typewriter numbers ---------- */
+html[data-palette] :is(body, button, input, select, textarea, .font-mono, .font-sans) { font-family: 'Be Vietnam Pro', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+html[data-palette] .font-mono { font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+html[data-palette] :is(.font-black, .font-extrabold) { font-weight: 700; }
+html[data-palette] .font-bold { font-weight: 600; }
+html[data-palette] body { word-spacing: .07em; }
+html[data-palette] select { letter-spacing: -.02em; word-spacing: 0; }
+html[data-palette] :is(.tracking-tight, .tracking-tighter) { letter-spacing: -.01em; }
+
+/* ---------- Surfaces: page, card, tile ---------- */
+html[data-palette] body { background-color: var(--p-page); color: var(--p-ink); }
+html[data-palette] [class~='bg-[#09090b]'] { background-color: var(--p-page); }
+html[data-palette] [class~='bg-[#09090b]/90'] { background-color: color-mix(in srgb, var(--p-page) 90%, transparent); }
+html[data-palette] :is([class~='bg-[#121214]'], [class~='bg-[#101012]']) { background-color: var(--p-card); }
+html[data-palette] [class~='bg-[#121214]/60'] { background-color: color-mix(in srgb, var(--p-card) 60%, transparent); }
+html[data-palette] [class~='bg-[#121214]/95'] { background-color: color-mix(in srgb, var(--p-card) 95%, transparent); }
+html[data-palette] :is([class~='bg-[#18181b]'], [class~='bg-[#1c1c20]'], [class~='hover:bg-[#18181b]']:hover, [class~='hover:bg-[#1c1c20]']:hover) { background-color: var(--p-tile); }
+html[data-palette] [class~='bg-[#18181b]/50'] { background-color: color-mix(in srgb, var(--p-tile) 50%, transparent); }
+@media (min-width: 640px) { html[data-palette] [class~='sm:bg-[#1c1c20]'] { background-color: var(--p-tile); } }
+html[data-palette] .text-white { color: var(--p-ink); }
+html[data-palette] div[data-metric-tone] { background-color: var(--p-card); border-color: var(--p-line); }
+html[data-palette] .form-input, html[data-palette] :is(input, select, textarea)[class~='bg-[#121214]'] { background-color: var(--p-field); border-color: var(--p-line-strong); color: var(--p-ink); }
+html[data-palette] .form-input:focus { border-color: var(--color-indigo-500); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-indigo-500) 16%, transparent); }
+html[data-palette] [class*='shadow-'] { --tw-shadow-color: #00000040; }
+html[data-palette] :is(.blur-2xl, .blur-3xl) { display: none; }
+
+/* ---------- Controls ---------- */
+/* Tinted boxes and quiet buttons are plain grey; only their words carry the accent. */
+html[data-palette] :is([class~='bg-indigo-500/5'], [class~='bg-indigo-500/10'], [class~='bg-indigo-600/10'], [class~='bg-indigo-500/15'], [class~='bg-indigo-500/20'], [class~='bg-indigo-600/20'],
+  [class~='bg-cyan-500/5'], [class~='bg-cyan-500/10'], [class~='bg-cyan-500/20'], [class~='bg-sky-500/5'], [class~='bg-sky-500/10'], [class~='bg-blue-500/5'], [class~='bg-purple-500/5']) { background-color: var(--p-control); }
+html[data-palette] :is([class*='border-indigo-500/'], [class*='border-cyan-500/'], [class*='border-sky-500/'], [class*='border-blue-500/'], [class*='border-purple-500/']) { border-color: var(--p-line-strong); }
+html[data-palette] button[class~='border']:not([class*='border-transparent'], .border-0, [class*=' bg-'], [class^='bg-'], [data-date], :hover) { background-color: var(--p-control); border-color: var(--p-line); }
+/* 24px is a full pill on a one-line button and a soft corner on a tall one. */
+html[data-palette='mono'] button:is(.rounded-lg, .rounded-xl, .rounded-2xl):not(.absolute) { border-radius: 24px; }
+html[data-palette='gold'] button:is(.rounded-xl, .rounded-2xl):not(.absolute) { border-radius: 14px; }
+/* The main action. */
+html[data-palette] :is(.bg-indigo-600, .bg-indigo-500, .bg-cyan-600) { color: var(--on-accent); }
+html[data-palette] :is(.bg-indigo-600, .bg-cyan-600) :is(.text-white, .text-zinc-200, .text-indigo-100, .text-indigo-200) { color: var(--on-accent); }
+html[data-palette] :is(button:is(.bg-indigo-600, .bg-cyan-600, .bg-amber-500), .simple-hero-primary, .mobile-bottom-nav .bg-indigo-600) { background: var(--p-main); border-color: transparent; color: var(--on-accent); }
+html[data-palette] :is(button:is(.bg-indigo-600, .bg-cyan-600, .bg-amber-500), .simple-hero-primary):hover:not(:disabled) { background: var(--p-main-hover); }
+html[data-palette] .simple-hero-secondary { background: var(--p-control); color: var(--p-ink); }
+html[data-palette] .simple-hero-secondary:hover { background: var(--p-chosen); }
+html[data-palette] .look-feature button.bg-emerald-600 { background: var(--p-control); color: var(--p-ink); border: 1px solid var(--p-line-strong); }
+html[data-palette] .look-feature button.bg-emerald-600:hover { background: var(--p-chosen); }
+/* The chosen one of several is quieter than the main action. */
+html[data-palette] :is(.nav-tab-active, button[aria-pressed='true']:not([data-date]):is(.bg-indigo-600, .bg-amber-500, [class*='bg-indigo-500/'])) { background: var(--p-chosen); color: var(--p-chosen-ink); border-color: var(--p-chosen-line); box-shadow: inset 0 0 0 1px var(--p-chosen-line); }
+html[data-palette] button[aria-pressed='true']:not([data-date]):is(.bg-indigo-600, .bg-amber-500):hover:not(:disabled) { background: var(--p-chosen); }
+html[data-palette] header button:is([class~='text-amber-400'], [class~='text-amber-400/90']) { color: var(--color-zinc-400); }
+
+/* Green means income; on a button it was only decoration. */
+html[data-palette] button[class~='bg-emerald-500/10'] { background-color: var(--p-control); border-color: var(--p-line-strong); color: var(--color-indigo-300); }
+html[data-palette] button[class~='bg-emerald-500/10']:hover { background-color: var(--p-chosen); }
+html[data-palette] [data-ui='account-button'] { border-color: var(--p-chosen-line); }
+html[data-palette] [data-avatar] { background: var(--p-main); color: var(--on-accent); }
+html[data-palette='mono'] [data-avatar] { border-radius: 999px; }
+
+/* ---------- Floating pieces ---------- */
+html[data-palette] .app-toast { background: var(--p-control); border-color: var(--p-line-strong); border-left-color: var(--color-emerald-400); color: var(--p-ink); }
+html[data-palette] .app-toast[data-tone='info'] { border-left-color: var(--color-indigo-500); }
+html[data-palette] .app-toast[data-tone='info'] .app-toast-icon { color: var(--color-indigo-300); }
+html[data-palette] .bank-select-list { background: var(--p-tile); border-color: var(--p-line-strong); color: var(--p-ink); }
+html[data-palette] .bank-select-option:hover { background: var(--p-control); }
+html[data-palette] .bank-select-option[data-active='true'] { background: var(--p-chosen); color: var(--p-chosen-ink); outline-color: var(--p-chosen-line); }
+html[data-palette] .character-feature { --char-bg: var(--p-card); --char-panel: var(--p-tile); --char-border: var(--p-line-strong); --char-text: var(--p-ink); --char-muted: var(--color-zinc-400); --char-accent: var(--color-indigo-300); }
+html[data-palette] ::-webkit-scrollbar-track { background: var(--p-page); }
+html[data-palette] ::-webkit-scrollbar-thumb { background: var(--p-line-strong); }
+
+/* ---------- The leading card of a page ---------- */
+html[data-palette] .simple-hero { --on-accent: var(--p-ink); background: var(--p-card); border: 1px solid var(--p-line); }
+html[data-palette] .simple-hero button.simple-hero-primary:is(button) { color: var(--hero-button-text); }
+html[data-palette='mono'] .investment-total-card { background-image: none; background-color: var(--p-tile); }
+/* Bronze glass: light caught in one corner, engraved line work behind, a champagne edge. */
+html[data-palette='gold'] .look-feature { position: relative; isolation: isolate; overflow: hidden; border-color: #6f573e;
+  background: radial-gradient(70% 120% at 100% 0%, #b58a5a66, #6b4d3233 42%, transparent 72%), linear-gradient(115deg, #2a2521, #191919 46%, #141516); box-shadow: inset 0 1px 0 #f3d9b340, 0 12px 32px #00000066; }
+html[data-palette='gold'] .look-feature::before { content: ''; position: absolute; z-index: -1; top: 50%; right: -90px; width: 420px; height: 420px; transform: translateY(-50%); background: url('./assets/guilloche.svg') center / contain no-repeat; opacity: .2; pointer-events: none; }
+/* Large figures look struck in metal. The plain colour stays as the fallback. */
+html[data-palette='gold'] :is(.look-feature [data-metric='budget'], .look-feature h2, .look-feature h3.font-mono) { color: #f3dbb4; background: linear-gradient(100deg, #fbeed7, #e6c08a 60%, #cf9f66); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+html[data-palette='gold'] .look-feature h2 span { -webkit-text-fill-color: var(--color-zinc-300); }
+html[data-palette='gold'] :is(h1, h2, h3):not(.look-feature *) { color: #f3e2c6; }
+html[data-palette='gold'] .simple-hero-fill { background: linear-gradient(90deg, #c4955c, #f6e2bf); }
+html[data-palette='gold'] .rounded-full.bg-indigo-500 { background-image: linear-gradient(90deg, #b98a54, #f0d3a4); }
+html[data-palette='gold'] .look-feature :is(.text-zinc-400, .text-zinc-500) { color: var(--color-zinc-300); }
+
+/* ---------- The logo, redrawn in each look's own metal ---------- */
+html[data-palette='mono'] [data-brand-logo='icon'] { content: url('./assets/brand/icon-mono.svg'); }
+html[data-palette='mono'] [data-brand-logo='wordmark'] { content: url('./assets/brand/wordmark-mono.png'); }
+html[data-palette='gold'] [data-brand-logo='icon'] { content: url('./assets/brand/icon-gold.svg'); }
+html[data-palette='gold'] [data-brand-logo='wordmark'] { content: url('./assets/brand/wordmark-gold.png'); }

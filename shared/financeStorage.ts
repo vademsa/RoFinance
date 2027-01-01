@@ -12,6 +12,8 @@ export interface StorageStatus {
   url: string | null;
   lastSavedAt: string | null;
   trashed: boolean;
+  /** The newest entries are still on their way from the RoFinance server to the sheet. */
+  waiting?: boolean;
 }
 
 const MESSAGES: Record<SheetErrorCode, [string, string]> = {

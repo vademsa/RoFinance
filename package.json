@@ -27,10 +27,12 @@
     "lint": "tsc --noEmit",
     "test:logic": "tsx --test tests/utils/*.test.ts tests/utils/*.test.tsx tests/server/*.test.ts",
     "test:character:ui": "playwright test --config tests/playwright.character.config.ts",
+    "test:phone:ui": "playwright test --config tests/playwright.phone.config.ts",
     "test:typecheck": "tsc --noEmit -p tests/tsconfig.json",
     "lint:mobile": "npm run lint --workspace rofinance-mobile"
   },
   "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.1",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
     "@vitejs/plugin-react": "^5.0.4",
@@ -43,6 +45,7 @@
     "fflate": "0.8.3",
     "http-proxy": "^1.18.1",
     "jose": "^6.1.0",
+    "jsqr": "^1.4.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "pg": "^8.16.3",

@@ -1,6 +1,6 @@
 export type AppLanguage = 'vi' | 'en';
 export type AppCurrency = 'VND' | 'USD';
-export type AppTheme = 'dark' | 'light' | 'system';
+export type AppTheme = 'dark' | 'light' | 'mono' | 'gold' | 'system';
 
 export interface AppPreferences {
   language: AppLanguage;

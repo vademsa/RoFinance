@@ -49,7 +49,7 @@ test('expense defaults to linked bank, switches with jar, preserves manual Cash 
   for (const id of ['transaction-amount', 'transaction-jar', 'transaction-date', 'transaction-payment-method']) await expectRequired(dialog.locator(`#${id}`));
   await expect(dialog.locator('input[maxlength="500"]')).not.toHaveAttribute('required');
   const starColor = await dialog.locator('label[for="transaction-amount"]').evaluate(el => getComputedStyle(el, '::before').color);
-  expect(starColor).toBe(vi ? 'rgb(190, 18, 60)' : 'rgb(251, 113, 133)');
+  expect(starColor).toBe(vi ? 'rgb(207, 15, 65)' : 'rgb(251, 113, 133)');
   await dialog.locator('#transaction-jar').selectOption('jar-safe');
   await expect(account).toHaveValue('bank-VCB');
   await account.selectOption('CASH');
@@ -165,11 +165,11 @@ test('salary, debt and safety deposit forms mark actual mandatory fields without
   await expectRequired(page.locator('#salary-bank-account'));
   await expectRequired(page.locator('#salary-received-date'));
   await page.getByRole('button', { name: /^(Cancel|Hủy)$/ }).click();
-  await page.getByRole('button', { name: vi ? 'Tự Tính % Hũ DEBT & Quản Lý Nợ' : 'Calculate DEBT % & Manage Debt', exact: true }).click();
-  const debt = page.getByRole('dialog', { name: vi ? 'Quản lý nợ & phân bổ hũ' : 'Manage debts & jar allocation', exact: true });
-  await debt.getByRole('button', { name: /^(Add Debt|Thêm khoản nợ mới)$/ }).click();
+  await page.getByRole('button', { name: vi ? 'Quản lý nợ' : 'Manage debts', exact: true }).click();
+  const debt = page.getByRole('dialog', { name: vi ? 'Quản lý nợ' : 'Manage debts', exact: true });
+  // With no debts yet, the form is already open.
   for (const input of await debt.locator('form input[required]').all()) await expectRequired(input);
-  await expect(debt.locator('form [data-required-field]')).toHaveCount(4);
+  await expect(debt.locator('form [data-required-field]')).toHaveCount(3);
   await debt.getByRole('button', { name: /^(Close debt management|Đóng quản lý nợ)$/ }).click();
   await page.getByRole('button', { name: /^(Investments|Đầu Tư)$/ }).click();
   await page.getByRole('button', { name: /^(Interest-bearing Safety Fund|Quỹ An Toàn Sinh Lãi)$/i }).click();

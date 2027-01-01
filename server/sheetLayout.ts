@@ -1,12 +1,14 @@
 import { vietnamDate } from '../shared/character';
-import { loanTransactionLabel } from '../shared/lending';
-import type { BankAccount, DebtItem, Jar, MonthlyCycleSummary, Transaction } from '../src/types';
+import { loanTransactionLabel, type Loan } from '../shared/lending';
+import type { BankAccount, CryptoAsset, DebtItem, Jar, MonthlyCycleSummary, SafetyInvestment, Transaction, TransactionCategory } from '../src/types';
 import { buildAnalyticsCycles, type AnalyticsCycle } from '../src/utils/analytics';
+import { deduplicateBankAccounts, getBankAccountBalance } from '../src/utils/bankAccounts';
 import { getFinancialCycleStart, getNextFinancialCycleStart, parseLocalDate, toLocalDateKey } from '../src/utils/monthlyCycle';
+import { overviewTab } from './sheetOverview';
 
 /** How the readable tabs look. The colours are the app's own (light theme). */
-const COLOR = { brand: '4f46e5', brandSoft: 'eef2ff', brandText: '3730a3', onBrand: 'ffffff', onBrandSoft: 'e0e7ff', ink: '18181b', muted: '71717a', line: 'e4e4e7', card: 'f7f7fb', income: '059669', expense: 'e11d48', warning: 'b45309', idle: 'd4d4d8' };
-type Tone = 'income' | 'expense' | 'warning' | 'brand' | 'muted';
+export const COLOR = { brand: '4f46e5', brandSoft: 'eef2ff', brandText: '3730a3', onBrand: 'ffffff', onBrandSoft: 'e0e7ff', ink: '18181b', muted: '71717a', line: 'e4e4e7', card: 'f7f7fb', income: '059669', expense: 'e11d48', warning: 'b45309', idle: 'd4d4d8' };
+export type Tone = 'income' | 'expense' | 'warning' | 'brand' | 'muted';
 type Kind = 'text' | 'wrap' | 'date' | 'money' | 'signed' | 'percent';
 interface Cell { value: string | number; tone?: Tone }
 interface Column { title: string; width: number; kind: Kind }
@@ -14,9 +16,11 @@ export interface SheetTab {
   id: number; title: string; heading: string; subtitle: string; current?: boolean;
   cards?: { label: string; value: number; kind: 'money' | 'text'; tone?: Tone }[]; note?: string;
   columns: Column[]; rows: Cell[][]; total?: Cell[]; empty: string;
+  /** A tab that is not one table brings its own requests. */
+  custom?: { gridProperties: { rowCount: number; columnCount: number; frozenRowCount: number; hideGridlines: boolean }; setup: object[]; content: object[] };
 }
 
-const rgb = (hex: string) => ({ rgbColor: { red: parseInt(hex.slice(0, 2), 16) / 255, green: parseInt(hex.slice(2, 4), 16) / 255, blue: parseInt(hex.slice(4, 6), 16) / 255 } });
+export const rgb = (hex: string) => ({ rgbColor: { red: parseInt(hex.slice(0, 2), 16) / 255, green: parseInt(hex.slice(2, 4), 16) / 255, blue: parseInt(hex.slice(4, 6), 16) / 255 } });
 const list = <T>(value: unknown): T[] => Array.isArray(value) ? value.filter((item) => item && typeof item === 'object') as T[] : [];
 const money = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : 0;
 const text = (value: unknown): Cell => ({ value: typeof value === 'string' ? value : '' });
@@ -57,6 +61,9 @@ export function sheetCycles(data: Record<string, unknown>, today = vietnamDate()
 
 export function sheetTabs(data: Record<string, unknown>, today = vietnamDate()): SheetTab[] {
   const jars = list<Jar>(data.jars), accounts = list<BankAccount>(data.bankAccounts), debts = list<DebtItem>(data.debtItems), cycles = sheetCycles(data, today);
+  // The balances the app shows, which follow the recorded entries.
+  const balances = deduplicateBankAccounts(accounts.filter((account) => typeof account.accountNumber === 'string' && typeof account.bankCode === 'string'))
+    .map((account) => ({ account, balance: money(getBankAccountBalance(jars, account, list<Transaction>(data.transactions))) }));
   const jarNames = new Map([...list<Jar>(data.archivedJars), ...jars].map((jar) => [jar.id, jar.name]));
   const bankNames = new Map(accounts.map((account) => [account.id, account.bankName]));
   const updated = `Cập nhật ${slash(today)}`;
@@ -86,48 +93,54 @@ export function sheetTabs(data: Record<string, unknown>, today = vietnamDate()):
   const used = (spent: number, budget: number): Cell => { const ratio = budget > 0 ? spent / budget : spent > 0 ? 1 : 0; return { value: ratio, tone: ratio >= 1 ? 'expense' : ratio >= 0.8 ? 'warning' : undefined }; };
   const left = (value: number): Cell => ({ value, tone: value < 0 ? 'expense' : undefined });
   const budget = sum(jars.map((jar) => money(jar.targetBudget))), spent = sum(jars.map((jar) => money(jar.currentSpent)));
+  const paid = (debt: DebtItem) => Math.max(0, money(debt.totalAmount) - money(debt.remainingAmount));
+  const paidTotal = sum(debts.map(paid)), owedTotal = sum(debts.map((debt) => money(debt.totalAmount)));
   const debtSum = (key: 'totalAmount' | 'remainingAmount' | 'monthlyPayment') => ({ value: sum(debts.map((debt) => money(debt[key]))) });
-  return [...months,
+  const overview = overviewTab({ jars, accounts: balances, debts, cycles, today, cycleName: cycleTitle, loans: list<Loan>(data.loans), savings: list<SafetyInvestment>(data.safetyInvestments), coins: list<CryptoAsset>(data.cryptoAssets),
+    customCategories: list<TransactionCategory>(data.customCategories), resetDay: Number((data.preferences as { monthlyResetDay?: number } | undefined)?.monthlyResetDay) || 1 });
+  return [overview, ...months,
     { id: 102, title: 'Hũ', heading: 'Hũ chi tiêu', subtitle: `Chu kỳ hiện tại · ${updated}`, empty: 'Chưa có hũ nào.',
       columns: [{ title: 'Hũ', width: 230, kind: 'text' }, { title: 'Hạn mức', width: 160, kind: 'money' }, { title: 'Đã chi', width: 160, kind: 'money' }, { title: 'Còn lại', width: 160, kind: 'money' }, { title: 'Đã dùng', width: 100, kind: 'percent' }, { title: 'Ngân hàng', width: 190, kind: 'text' }],
       rows: jars.map((jar, index) => [text(jar.name), { value: money(jar.targetBudget) }, { value: money(jar.currentSpent) }, left(rest[index]), used(money(jar.currentSpent), money(jar.targetBudget)), text(jar.bankName)]),
       total: [{ value: 'Tổng cộng' }, { value: budget }, { value: spent }, left(budget - spent), used(spent, budget), { value: '' }] },
     { id: 103, title: 'Tài khoản', heading: 'Tài khoản', subtitle: updated, empty: 'Chưa có tài khoản nào.',
       columns: [{ title: 'Ngân hàng', width: 230, kind: 'text' }, { title: 'Số tài khoản', width: 180, kind: 'text' }, { title: 'Chủ tài khoản', width: 230, kind: 'text' }, { title: 'Số dư', width: 170, kind: 'money' }],
-      rows: accounts.map((account) => [text(account.bankName), text(account.accountNumber), text(account.accountHolder), left(money(account.balance))]),
-      total: [{ value: 'Tổng cộng' }, { value: '' }, { value: '' }, left(sum(accounts.map((account) => money(account.balance))))] },
+      rows: balances.map(({ account, balance }) => [text(account.bankName), text(account.accountNumber), text(account.accountHolder), left(balance)]),
+      total: [{ value: 'Tổng cộng' }, { value: '' }, { value: '' }, left(sum(balances.map((item) => item.balance)))] },
     { id: 104, title: 'Chu kỳ', heading: 'So sánh các chu kỳ', subtitle: updated, empty: 'Chưa có chu kỳ nào.',
       columns: [{ title: 'Từ ngày', width: 120, kind: 'date' }, { title: 'Đến ngày', width: 120, kind: 'date' }, { title: 'Tổng thu', width: 170, kind: 'money' }, { title: 'Tổng chi', width: 170, kind: 'money' }, { title: 'Còn lại', width: 170, kind: 'money' }],
       rows: cycles.map((cycle) => [day(cycle.start), day(cycle.end), { value: cycle.income, tone: 'income' }, { value: cycle.expense, tone: 'expense' }, left(cycle.net)]) },
     { id: 105, title: 'Khoản nợ', heading: 'Khoản nợ', subtitle: updated, empty: 'Không có khoản nợ nào.',
-      columns: [{ title: 'Tên', width: 260, kind: 'text' }, { title: 'Tổng nợ', width: 170, kind: 'money' }, { title: 'Còn lại', width: 170, kind: 'money' }, { title: 'Trả hằng tháng', width: 170, kind: 'money' }],
-      rows: debts.map((debt) => [text(debt.name), { value: money(debt.totalAmount) }, { value: money(debt.remainingAmount) }, { value: money(debt.monthlyPayment) }]),
-      total: [{ value: 'Tổng cộng' }, debtSum('totalAmount'), debtSum('remainingAmount'), debtSum('monthlyPayment')] },
+      columns: [{ title: 'Tên', width: 260, kind: 'text' }, { title: 'Tổng nợ', width: 170, kind: 'money' }, { title: 'Đã trả', width: 170, kind: 'money' }, { title: 'Còn lại', width: 170, kind: 'money' }, { title: 'Tiến độ', width: 100, kind: 'percent' }, { title: 'Trả hằng tháng', width: 170, kind: 'money' }],
+      rows: debts.map((debt) => [text(debt.name), { value: money(debt.totalAmount) }, { value: paid(debt) }, { value: money(debt.remainingAmount) }, { value: money(debt.totalAmount) > 0 ? paid(debt) / money(debt.totalAmount) : 0 }, { value: money(debt.monthlyPayment) }]),
+      total: [{ value: 'Tổng cộng' }, debtSum('totalAmount'), { value: paidTotal }, debtSum('remainingAmount'), { value: owedTotal > 0 ? paidTotal / owedTotal : 0 }, debtSum('monthlyPayment')] },
   ];
 }
 
 const headerRow = (tab: SheetTab) => tab.cards ? 6 : 3;
 /** Cards sit over the table: the first spans the two narrow columns. */
 const CARD_COLUMNS = [0, 2, 3, 4];
-const DONG = '#,##0 "₫"';
+export const DONG = '#,##0 "₫"';
 const PATTERN: Partial<Record<Kind, { type: string; pattern: string }>> = { date: { type: 'DATE', pattern: 'dd/mm/yyyy' }, money: { type: 'NUMBER', pattern: DONG },
   signed: { type: 'NUMBER', pattern: `+${DONG};-${DONG};${DONG}` }, percent: { type: 'PERCENT', pattern: '0%' } };
 const isRight = (kind: Kind) => kind === 'money' || kind === 'signed' || kind === 'percent';
-const font = (color: string, fontSize = 10, bold = false) => ({ fontFamily: 'Roboto', fontSize, bold, foregroundColorStyle: rgb(color) });
+export const font = (color: string, fontSize = 10, bold = false) => ({ fontFamily: 'Roboto', fontSize, bold, foregroundColorStyle: rgb(color) });
 const value = (cell: Cell) => cell.value === '' ? {} : { userEnteredValue: typeof cell.value === 'number' ? { numberValue: cell.value }
   // stringValue is always literal text, so a description can never become a formula.
   : { stringValue: cell.value.slice(0, 45_000) } };
 
 /** Sizes are set once, so widths the owner adjusts later are kept. */
 export function setupRequests(tab: SheetTab): object[] {
+  if (tab.custom) return tab.custom.setup;
   const size = (dimension: 'ROWS' | 'COLUMNS', startIndex: number, pixelSize: number) => ({ updateDimensionProperties: { range: { sheetId: tab.id, dimension, startIndex, endIndex: startIndex + 1 }, properties: { pixelSize }, fields: 'pixelSize' } });
   return [...tab.columns.map((column, index) => size('COLUMNS', index, column.width)), size('ROWS', 0, 40), size('ROWS', 1, 28), size('ROWS', headerRow(tab), 32),
     ...(tab.cards ? [size('ROWS', 3, 26), size('ROWS', 4, 36), ...[3, 4].map((row) => ({ mergeCells: { range: { sheetId: tab.id, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: 0, endColumnIndex: 2 }, mergeType: 'MERGE_ALL' } }))] : [])];
 }
 
-export const gridSize = (tab: SheetTab) => ({ rowCount: headerRow(tab) + 1 + Math.max(1, tab.rows.length) + (tab.total && tab.rows.length ? 1 : 0) + 5, columnCount: tab.columns.length, frozenRowCount: headerRow(tab) + 1, hideGridlines: true });
+export const gridSize = (tab: SheetTab) => tab.custom?.gridProperties || ({ rowCount: headerRow(tab) + 1 + Math.max(1, tab.rows.length) + (tab.total && tab.rows.length ? 1 : 0) + 5, columnCount: tab.columns.length, frozenRowCount: headerRow(tab) + 1, hideGridlines: true });
 
 export function contentRequests(tab: SheetTab): object[] {
+  if (tab.custom) return tab.custom.content;
   const sheetId = tab.id, width = tab.columns.length, header = headerRow(tab), first = header + 1;
   const total = tab.rows.length ? tab.total : undefined, body = [...tab.rows, ...(total ? [total] : [])], end = first + body.length;
   const area = (startRowIndex: number, endRowIndex: number, startColumnIndex = 0, endColumnIndex = width) => ({ sheetId, startRowIndex, endRowIndex, startColumnIndex, endColumnIndex });
@@ -164,4 +177,4 @@ export function contentRequests(tab: SheetTab): object[] {
     ] : [paint(area(first, first + 1), { textFormat: font(COLOR.muted), verticalAlignment: 'MIDDLE', padding: { left: 12, top: 5, bottom: 5 } })]),
   ];
 }
-export const tabColor = (tab: SheetTab) => rgb(tab.current ? COLOR.brand : isCycleTabId(tab.id) ? COLOR.idle : COLOR.income);
+export const tabColor = (tab: SheetTab) => rgb(tab.current || tab.custom ? COLOR.brand : isCycleTabId(tab.id) ? COLOR.idle : COLOR.income);

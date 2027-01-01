@@ -161,8 +161,9 @@ test('undated lending, partial repayment and interest update accounts once witho
   await page.getByRole('button', { name: /^(Overview|Tổng quan)$/ }).click();
   await expect(page.locator('[data-metric="income"]')).toContainText(vi ? '100.000' : '100,000');
   await expect(page.locator('[data-metric="expense"]')).toContainText(vi ? '100.000' : '100,000');
-  await expect(page.locator('[data-calendar-lending]')).toBeVisible();
-  await expect(page.locator('[data-calendar-recovered]')).toBeVisible();
+  const calendar = page.getByRole('region', { name: vi ? 'Lịch giao dịch' : 'Transaction calendar', exact: true });
+  await expect(calendar.getByRole('button', { name: vi ? /Cho vay/ : /Lent/ }).locator('[data-calendar-other]')).toBeVisible();
+  await expect(calendar.getByRole('button', { name: vi ? /Thu gốc/ : /Recovered/ }).locator('[data-calendar-other]')).toBeVisible();
   await page.getByRole('button', { name: /^(Analytics|Thống kê)$/i }).click();
   await expect(page.getByRole('region', { name: vi ? 'Cho vay trong chu kỳ đang chọn' : 'Lending in selected cycle' })).toBeVisible();
   await page.reload(); await page.getByRole('button', { name: /^(Transactions|Giao dịch)$/ }).click();

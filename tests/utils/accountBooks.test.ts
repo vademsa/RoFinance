@@ -65,3 +65,12 @@ test('when nothing can be sealed, the failure is reported instead of hidden', as
   await assert.rejects(books.save('u', {})); assert.equal(device.size, 0);
   await assert.rejects(books.load('u')); assert.equal(books.state().sheet, true);
 });
+
+test('the owner is told when saves wait on the server for a repaired connection, and no longer once it works', async () => {
+  const { server, device } = setup(); let problem: 'SHEET_RECONNECT' | undefined = 'SHEET_RECONNECT', revision = '5';
+  const books = createAccountBooks({ revision: () => revision, load: async () => ({ data: server.data, revision, storage: 'sheet', problem }),
+    save: async () => ({ success: true, revision: revision = '6', problem }) }, createDeviceCopy({ get: async (id) => device.get(id), put: async (id, copy) => { device.set(id, copy); }, remove: async (id) => { device.delete(id); } }, async () => KEY));
+  await books.load('u'); assert.equal(books.state().held, 'SHEET_RECONNECT'); assert.equal(books.state().problem, null);
+  await books.save('u', { monthlyIncome: 2 }); assert.equal(books.state().held, 'SHEET_RECONNECT'); assert.equal(device.size, 0); // Kept by the server, not here.
+  problem = undefined; await books.load('u'); assert.equal(books.state().held, undefined);
+});

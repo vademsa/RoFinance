@@ -33,6 +33,12 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>RoFinance dùng camera để quét mã QR thanh toán. Hình ảnh không được lưu hay gửi đi.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>RoFinance lưu ảnh mã QR có số tiền vào Ảnh để bạn chọn trong app ngân hàng.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>RoFinance lưu ảnh mã QR có số tiền vào Ảnh để bạn chọn trong app ngân hàng.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

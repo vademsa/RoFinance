@@ -7,6 +7,14 @@
     <link rel="icon" type="image/png" sizes="32x32" href="../src/assets/brand/favicon-32.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="../src/assets/brand/favicon-192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="../src/assets/brand/apple-touch-icon.png" />
+    <script>
+      // The look last used here, before the first paint (see src/lib/theme.ts).
+      try {
+        var look = (localStorage.getItem('rofinance-look') || '').split(' ');
+        if (look[1]) document.documentElement.dataset.theme = look[1];
+        if (look[2]) document.documentElement.dataset.palette = look[2];
+      } catch (error) {}
+    </script>
     <title>RoFinance Mobile</title>
   </head>
   <body>

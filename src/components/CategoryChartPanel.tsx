@@ -1,3 +1,4 @@
+import { AI_ENABLED } from '../../shared/features';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigationState } from '../hooks/useNavigationState';
 import { createPortal } from 'react-dom';
@@ -164,7 +165,7 @@ function CategoryChartEditor({ categories, initialView, type, onApply, onClose }
             {!visible.length && <li className="p-3 text-xs text-zinc-400">{t('Không có danh mục phù hợp.', 'No matching categories.')}</li>}
           </ul>
         </section>
-        <section className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3" aria-label={t('Đề xuất AI', 'AI suggestions')}>
+        {AI_ENABLED && <section className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-3" aria-label={t('Đề xuất AI', 'AI suggestions')}>
           <button type="button" className={button} disabled={loading || selectedCatalog.length < 2 || selectedCatalog.length > 200} onClick={requestAI}>{loading ? t('Đang lấy đề xuất…', 'Getting suggestions…') : t('Nhờ AI đề xuất nhóm', 'Ask AI for groups')}</button>
           <p className="text-[11px] leading-relaxed text-zinc-400">{t('Chỉ gửi tên danh mục đã chọn cho AI, không gửi số tiền hay giao dịch. Đề xuất không tự áp dụng.', 'Only selected category names are sent to AI, never amounts or transactions. Suggestions are not applied automatically.')}</p>
           {proposal !== null && <div className="space-y-2" aria-live="polite">
@@ -173,7 +174,7 @@ function CategoryChartEditor({ categories, initialView, type, onApply, onClose }
               : <><ul className="space-y-2 text-xs text-zinc-300">{proposal.map(group => <li key={group.name} className="break-words"><strong>{group.name}</strong>: {group.memberIds.map(id => catalog.find(row => row.id === id)!.display).join(' · ')}</li>)}</ul>
                 <button type="button" className={button} onClick={() => { setGroups(proposal.map(group => ({ name: group.name, members: group.memberIds.map(id => catalog.find(row => row.id === id)!.label) }))); setProposal(null); setError(''); }}>{t('Dùng đề xuất này', 'Use these suggestions')}</button></>}
           </div>}
-        </section>
+        </section>}
         {error && <p role="alert" className="text-xs text-amber-400">{error}</p>}
         {!validGroups && <p role="alert" className="text-xs text-amber-400">{t('Mỗi nhóm đang dùng phải có ít nhất 2 danh mục và tên riêng. Hãy gán thêm danh mục hoặc bỏ nhóm.', 'Each active group needs at least 2 categories and a unique name. Assign more categories or remove the group.')}</p>}
       </div>

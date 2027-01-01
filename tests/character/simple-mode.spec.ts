@@ -100,7 +100,9 @@ test('switching to simple while on investments returns to the overview', async (
 test('an empty account is ready after three questions', async ({ page }, info) => {
   const api = await characterFixture(page, { language: 'vi', light: info.project.name === 'phone-light', prepareFinance: (finance) => {
     const { experience: _, entryForm: __, ...preferences } = finance.preferences;
-    return { ...finance, monthlyIncome: 0, transactions: [], jars: DEFAULT_JARS, preferences: { ...preferences, monthlyResetDay: 1 } }; } });
+    return { ...finance, monthlyIncome: 0, transactions: [], jars: DEFAULT_JARS, preferences: { ...preferences, monthlyResetDay: 1 },
+      // A cycle that began before this month would be closed on load, and the account would no longer be empty.
+      activeCycleStart: `${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).slice(0, 7)}-01` }; } });
   await page.goto('/');
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Tiếp tục' }).click();
