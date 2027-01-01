@@ -1,10 +1,18 @@
 import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { Media } from '@capacitor-community/media';
 import type { PhonePayments } from '../src/lib/phonePayments';
 
-const ALBUM = 'RoFinance';
+const ALBUM = 'RoFinance', SHARED = { path: 'vietqr.png', directory: Directory.Cache };
 
 export const phonePayments: PhonePayments = {
+  async sharePicture(image, title) {
+    const { uri } = await Filesystem.writeFile({ ...SHARED, data: image.slice(image.indexOf(',') + 1) });
+    try { await Share.share({ files: [uri], dialogTitle: title }); return true; }
+    catch (error) { if (/cancel/i.test(String((error as Error)?.message))) return false; throw error; }
+  },
+  async forgetPicture() { await Filesystem.deleteFile(SHARED).catch(() => undefined); }, // Nothing was shared.
   async savePicture(image) {
     if (Capacitor.getPlatform() !== 'android') { await Media.savePhoto({ path: image }); return; } // iPhone: the library itself, which needs permission to add only.
     await Media.createAlbum({ name: ALBUM }).catch(() => undefined); // Refused when it already exists.

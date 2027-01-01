@@ -124,8 +124,11 @@ const PrivacyContent = () => (
       </p>
       <p>
         Khi bạn quét QR để trả tiền, hình từ camera chỉ được đọc trên điện thoại, không lưu và
-        không gửi đi. Ứng dụng lưu một ảnh mã QR có số tiền vào thư viện ảnh để bạn chọn trong
-        app ngân hàng; bạn có thể xóa ảnh này bất cứ lúc nào. RoFinance không chuyển tiền thay bạn.
+        không gửi đi. Ứng dụng tạo một ảnh mã QR có số tiền và chỉ đưa cho app ngân hàng mà bạn
+        chọn; nếu bạn bấm lưu, ảnh nằm trong thư viện ảnh và bạn có thể xóa bất cứ lúc nào.
+        Riêng khi bạn trả bằng MB, VietinBank, BIDV, ACB hoặc OCB, điện thoại mở trang
+        dl.vietqr.io của công ty Casso: Casso nhận tài khoản người nhận, số tiền, nội dung chuyển khoản
+        và thông tin kết nối của bạn theo chính sách của họ. RoFinance không chuyển tiền thay bạn.
       </p>
     </Section>
 

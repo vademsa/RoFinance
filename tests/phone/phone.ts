@@ -9,11 +9,20 @@ const bridge = readFileSync(new URL('../../node_modules/@capacitor/android/capac
 /** Runs the real phone bundle with Capacitor's own bridge; only the native side of two storage plugins is imitated. */
 async function imitatePhone(context: BrowserContext) {
   await context.addInitScript(() => {
-    const names = { Media: ['createAlbum', 'getAlbumsPath', 'savePhoto'], Preferences: ['get', 'set', 'remove', 'keys'], SecureStorage: ['setSynchronizeKeychain', 'internalGetItem', 'internalSetItem', 'internalRemoveItem', 'internalGetPrefixedKeys'],
+    const names = { Filesystem: ['writeFile', 'deleteFile'], Share: ['share'], Media: ['createAlbum', 'getAlbumsPath', 'savePhoto'], Preferences: ['get', 'set', 'remove', 'keys'], SecureStorage: ['setSynchronizeKeychain', 'internalGetItem', 'internalSetItem', 'internalRemoveItem', 'internalGetPrefixedKeys'],
       LocalNotifications: ['requestPermissions', 'checkPermissions', 'getPending', 'getDeliveredNotifications', 'cancel', 'removeDeliveredNotificationsById', 'removeAllDeliveredNotifications', 'createChannel', 'registerActionTypes', 'schedule', 'addListener', 'removeListener'] };
     const page = window as any, store = { get: (key: string) => localStorage.getItem(key), keys: (prefix: string) => Object.keys(localStorage).filter((key) => key.startsWith(prefix)) };
     page.Capacitor = { PluginHeaders: Object.entries(names).map(([name, methods]) => ({ name, methods: methods.map((method) => ({ name: method, rtype: method === 'addListener' ? 'callback' : 'promise' })) })) };
     const run = (plugin: string, method: string, options: any): unknown => {
+      if (plugin === 'Filesystem') {
+        if (method === 'writeFile') { page.cached = options.data; return { uri: 'file:///cache/' + options.path }; }
+        if (!page.cached) throw new Error('File does not exist'); page.cached = null; return;
+      }
+      if (plugin === 'Share') {
+        if (page.shareError) throw new Error(page.shareError);
+        if (options.files?.[0] !== 'file:///cache/vietqr.png') throw new Error('No file');
+        (page.pictures ||= []).push('data:image/png;base64,' + page.cached); return { activityType: 'bank' };
+      }
       if (plugin === 'Media') {
         if (method === 'createAlbum') { if (page.album) throw new Error('Album already exists'); page.album = options.name; return; }
         if (method === 'getAlbumsPath') return { path: '/media' };

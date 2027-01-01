@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
-import { Check, Copy, ImagePlus, QrCode, Smartphone } from 'lucide-react';
+import { Check, Copy, ImagePlus, QrCode, Share2, Smartphone } from 'lucide-react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { phoneApp, phonePayments } from '@platform';
 import { BANK_OPTIONS, findBankByCode } from '../../shared/banks';
-import { BANK_APP_CODES, bankAppUrl } from '../lib/bankApps';
+import { BANK_APP_CODES, bankAppUrl, prefilledUrl } from '../lib/bankApps';
 import type { BankAccount, Transaction } from '../types';
 import { formatVND } from '../utils/formatters';
 import { parsePaymentQr, payloadWithAmount, type PaymentQr } from '../utils/vietqr';
@@ -100,7 +100,8 @@ export function QrPayment({ accounts, transactions, english, onRecord, onClose }
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [sent, setSent] = useState<{ saved: boolean; opened: boolean } | null>(null);
+  const [sent, setSent] = useState<{ way: 'share' | 'open' | 'prefilled'; saved: boolean; opened: boolean } | null>(null);
+  useEffect(() => () => { void phonePayments?.forgetPicture(); }, []);
   // The account used for the latest expense is the likeliest one.
   const [source, setSource] = useState(() => {
     const latest = transactions.reduce<Transaction | null>((best, tx) => tx.type === 'expense' && accounts.some(({ id }) => id === tx.bankAccountId) && (!best || tx.date > best.date) ? tx : best, null);
@@ -118,17 +119,39 @@ export function QrPayment({ accounts, transactions, english, onRecord, onClose }
     if (!next) { setError(t('Đây không phải mã QR thanh toán của ngân hàng Việt Nam, hoặc mã bị hỏng.', 'This is not a Vietnamese bank payment code, or it is damaged.')); return; }
     setQr(next); setAmount(next.amount); setError(''); setSent(null); setCopied(false);
   };
+  // Whether this bank can be opened with this transfer filled in does not depend on the amount typed so far.
+  const direct = qr ? prefilledUrl(bankCode, qr, amount || 1) : undefined;
+  const isReady = () => {
+    setError('');
+    if (amount <= 0) { setError(t('Hãy nhập số tiền.', 'Enter an amount.')); document.getElementById('qr-amount')?.focus(); return false; }
+    if (!source) { setError(t('Hãy chọn ngân hàng bạn dùng để trả.', 'Choose the bank you pay with.')); return false; }
+    return true;
+  };
+  const drawing = () => picture.current!.toDataURL('image/png');
+  /** The bank's app reads the picture itself and fills in the transfer. */
+  const share = async () => {
+    if (!isReady()) return;
+    setBusy(true);
+    try { const opened = await phonePayments!.sharePicture(drawing(), t('Chọn app ngân hàng', 'Choose your bank’s app')); setSent({ way: 'share', saved: true, opened }); }
+    catch { setSent({ way: 'share', saved: false, opened: false }); }
+    setBusy(false);
+  };
+  const openPrefilled = async () => {
+    if (!isReady()) return;
+    setBusy(true);
+    const opened = await phonePayments!.openApp(prefilledUrl(bankCode, qr!, amount)!);
+    setSent({ way: 'prefilled', saved: true, opened }); setBusy(false);
+  };
   const pay = async () => {
-    if (amount <= 0) { setError(t('Hãy nhập số tiền.', 'Enter an amount.')); document.getElementById('qr-amount')?.focus(); return; }
-    if (!source) { setError(t('Hãy chọn ngân hàng bạn dùng để trả.', 'Choose the bank you pay with.')); return; }
-    setBusy(true); setError('');
+    if (!isReady()) return;
+    setBusy(true);
     let saved = false;
-    try { await phonePayments!.savePicture(picture.current!.toDataURL('image/png')); saved = true; } catch { /* Explained below; the code is still on the screen. */ }
+    try { await phonePayments!.savePicture(drawing()); saved = true; } catch { /* Explained below; the code is still on the screen. */ }
     // Without the picture the bank's app has nothing to read, so this page stays open to be photographed.
     const opened = saved && address ? await phonePayments!.openApp(address) : false;
-    setSent({ saved, opened }); setBusy(false);
+    setSent({ way: 'open', saved, opened }); setBusy(false);
   };
-  const openAgain = async () => { setBusy(true); const opened = await phonePayments!.openApp(address!); setSent((current) => ({ saved: current?.saved || false, opened })); setBusy(false); };
+  const openAgain = async () => { setBusy(true); const opened = await phonePayments!.openApp(address!); setSent((current) => ({ way: 'open', saved: current?.saved || false, opened })); setBusy(false); };
   const record = () => onRecord({ amount, accountId: account?.id,
     description: qr!.note || [t('Chuyển tới', 'Transfer to'), qr!.name || `${qr!.bank} ${qr!.account}`].join(' ') });
 
@@ -157,17 +180,25 @@ export function QrPayment({ accounts, transactions, english, onRecord, onClose }
             <optgroup label={t('App ngân hàng khác', 'Other bank apps')}>{BANK_OPTIONS.filter(({ code }) => BANK_APP_CODES.includes(code)).map(({ code, shortName }) => <option key={code} value={`app:${code}`}>{shortName}</option>)}</optgroup>
           </select></div>
         {error && <p role="alert" className="text-sm font-semibold text-rose-400">{error}</p>}
-        <button type="button" className={primary} disabled={busy} onClick={() => void pay()}><Smartphone size={20} aria-hidden="true"/>{busy ? t('Đang mở…', 'Opening…') : address ? t(`Lưu ảnh QR và mở ${bank}`, `Save the QR and open ${bank}`) : t('Lưu ảnh QR', 'Save the QR picture')}</button>
-        <p className="text-sm leading-relaxed text-zinc-400">{t('Trong app ngân hàng, chọn Quét QR rồi lấy ảnh mới nhất trong thư viện. Bạn vẫn là người kiểm tra và xác nhận chuyển tiền ở đó.', 'In your bank’s app choose Scan QR and take the newest picture from the library. You still check and confirm the transfer there.')}</p>
+        <button type="button" className={primary} disabled={busy} onClick={() => void (direct ? openPrefilled() : share())}><Smartphone size={20} aria-hidden="true"/>{busy ? t('Đang mở…', 'Opening…') : bank ? t(`Trả bằng ${bank}`, `Pay with ${bank}`) : t('Trả tiền', 'Pay')}</button>
+        <p className="text-sm leading-relaxed text-zinc-400">{direct
+          ? t(`${bank} mở ra với thông tin điền sẵn, qua trang VietQR của công ty Casso (có quảng cáo nhỏ). Casso nhận tài khoản người nhận, số tiền và nội dung.`, `${bank} opens with the transfer filled in, through the VietQR page of Casso (with a small ad). Casso receives the receiver’s account, the amount and the note.`)
+          : t(`Chọn ${bank || 'app ngân hàng'} trong bảng hiện ra. App đọc mã và điền sẵn để bạn kiểm tra.`, `Pick ${bank || 'your bank'} in the list that appears. It reads the code and fills in the transfer for you to check.`)}</p>
       </> : <>
-        <p role={sent.saved && (sent.opened || !address) ? 'status' : 'alert'} className={'text-sm font-semibold leading-relaxed ' + (sent.saved && (sent.opened || !address) ? 'text-zinc-200' : 'text-amber-300')}>
-          {!sent.saved ? t('Chưa lưu được ảnh QR vào thư viện. Hãy chụp màn hình mã bên dưới, rồi mở app ngân hàng và chọn ảnh đó.', 'The QR picture could not be saved. Take a screenshot of the code below, then pick it in your bank’s app.')
+        <p role={sent.saved && (sent.opened || sent.way === 'open' && !address) ? 'status' : 'alert'} className={'text-sm font-semibold leading-relaxed ' + (sent.saved && (sent.opened || sent.way === 'open' && !address) ? 'text-zinc-200' : 'text-amber-300')}>
+          {sent.way === 'share' ? sent.opened ? t(`Đã gửi mã sang app ngân hàng. Bạn đã trả ${formatVND(amount)} xong chưa?`, `The code was sent to your bank’s app. Have you paid ${formatVND(amount)}?`)
+            : t('Có vẻ mã chưa được gửi sang app nào. Nếu bạn đã trả xong thì vẫn ghi khoản chi được.', 'The code seems not to have reached an app. If you did pay, you can still record it.')
+            : sent.way === 'prefilled' ? sent.opened ? t(`Đã mở ${bank}. Bạn đã trả ${formatVND(amount)} xong chưa?`, `${bank} was opened. Have you paid ${formatVND(amount)}?`)
+              : t(`Chưa mở được ${bank}. Hãy gửi mã QR sang app ngân hàng.`, `${bank} did not open. Send the QR code to your bank’s app instead.`)
+            : !sent.saved ? t('Chưa lưu được ảnh QR vào thư viện. Hãy chụp màn hình mã bên dưới, rồi mở app ngân hàng và chọn ảnh đó.', 'The QR picture could not be saved. Take a screenshot of the code below, then pick it in your bank’s app.')
             : !address ? t(`Đã lưu ảnh QR. Hãy tự mở app ${bank}, chọn Quét QR rồi lấy ảnh mới nhất.`, `The QR picture is saved. Open the ${bank} app yourself, choose Scan QR and take the newest picture.`)
-            : sent.opened ? t(`Đã lưu ảnh QR và mở ${bank}. Bạn đã trả ${formatVND(amount)} xong chưa?`, `The QR is saved and ${bank} was opened. Have you paid ${formatVND(amount)}?`)
+            : sent.opened ? t(`Đã lưu ảnh QR và mở ${bank}. Trong app, chọn Quét QR rồi lấy ảnh mới nhất. Bạn đã trả ${formatVND(amount)} xong chưa?`, `The QR is saved and ${bank} was opened. Choose Scan QR there and take the newest picture. Have you paid ${formatVND(amount)}?`)
             : t(`Chưa mở được ${bank}, có thể máy chưa cài app này. Ảnh QR đã lưu trong thư viện.`, `${bank} did not open; it may not be installed. The QR picture is in your library.`)}</p>
         <div className="grid gap-2">
           <button type="button" className={primary} onClick={record}>{t('Đã trả, ghi khoản chi', 'Paid, record the expense')}</button>
-          {address && <button type="button" className={quiet} disabled={busy} onClick={() => void openAgain()}>{t(`Mở ${sent.opened ? 'lại ' : ''}${bank}`, `Open ${bank}${sent.opened ? ' again' : ''}`)}</button>}
+          {(sent.way === 'prefilled' || sent.way === 'share' && !sent.opened) && <button type="button" className={quiet} disabled={busy} onClick={() => void share()}><Share2 size={18} aria-hidden="true"/>{sent.way === 'share' ? t('Gửi lại mã', 'Send the code again') : sent.opened ? t('Chưa điền sẵn? Gửi mã QR', 'Nothing filled in? Send the QR') : t('Gửi mã QR', 'Send the QR')}</button>}
+          {sent.way === 'share' && <button type="button" className={quiet} disabled={busy} onClick={() => void pay()}><ImagePlus size={18} aria-hidden="true"/>{address ? t(`Không nhận mã? Lưu ảnh và mở ${bank}`, `Code not taken? Save it and open ${bank}`) : t('Không nhận mã? Lưu ảnh QR', 'Code not taken? Save the picture')}</button>}
+          {sent.way === 'open' && address && <button type="button" className={quiet} disabled={busy} onClick={() => void openAgain()}>{t(`Mở ${sent.opened ? 'lại ' : ''}${bank}`, `Open ${bank}${sent.opened ? ' again' : ''}`)}</button>}
           <button type="button" className={quiet} onClick={() => setSent(null)}>{t('Sửa số tiền hoặc ngân hàng', 'Change the amount or bank')}</button></div>
       </>}
 

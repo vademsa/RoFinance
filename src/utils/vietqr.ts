@@ -11,11 +11,23 @@ const BANKS: Record<string, string> = {
   970406: 'Vikki Bank', 970408: 'GPBank', 970442: 'Hong Leong Bank', 458761: 'HSBC', 970439: 'Public Bank', 970410: 'Standard Chartered', 970458: 'UOB', 970421: 'VRB', 970457: 'Woori Bank',
 };
 
+/** The bank codes of VietQR's own addresses. */
+const VIETQR_CODES: Record<string, string> = {
+  970415: 'icb', 970436: 'vcb', 970418: 'bidv', 970405: 'vba', 970448: 'ocb', 970422: 'mb', 970407: 'tcb', 970416: 'acb', 970432: 'vpb', 970423: 'tpb', 970403: 'stb',
+  970437: 'hdb', 970454: 'vccb', 970429: 'scb', 970441: 'vib', 970443: 'shb', 970431: 'eib', 970426: 'msb', 546034: 'cake', 546035: 'ubank', 971005: 'vtlmoney',
+  963388: 'timo', 971011: 'vnptmoney', 970400: 'sgicb', 970409: 'bab', 970412: 'pvcb', 971025: 'momo', 970414: 'mbv', 970419: 'ncb', 970424: 'shbvn', 970425: 'abb',
+  970427: 'vab', 970428: 'nab', 970430: 'pgb', 970433: 'vietbank', 970438: 'bvb', 970440: 'seab', 970446: 'coopbank', 970449: 'lpb', 970452: 'klb', 668888: 'kbank',
+  963326: 'tnex', 971101: 'zalopay', 970434: 'ivb', 970444: 'cbb', 422589: 'cimb', 970406: 'vikki', 970408: 'gpb', 970442: 'hlbvn', 458761: 'hsbc', 970439: 'pbvn',
+  970410: 'scvn', 970458: 'uob', 970421: 'vrb', 970457: 'wvn',
+};
+
 export interface PaymentQr {
   payload: string;
   /** A transfer to an account can carry an amount chosen here; a shop's own code is passed on untouched. */
   kind: 'transfer' | 'shop';
   bank: string; account: string; name: string; note: string;
+  /** `account@bank` when the receiver can be named in a VietQR address; empty for cards and unknown banks. */
+  address: string;
   /** 0 when the payer decides. */
   amount: number;
 }
@@ -54,9 +66,10 @@ export function parsePaymentQr(text: string): PaymentQr | null {
   const receiver = readFields(value('38')) || [];
   if (value('00', receiver) === VIETQR) {
     const target = readFields(value('01', receiver)) || [], bin = value('00', target), account = value('01', target);
-    return /^\d{6}$/.test(bin) && /^[A-Za-z0-9]{1,19}$/.test(account) ? { ...common, kind: 'transfer', bank: BANKS[bin] || `BIN ${bin}`, account } : null;
+    return /^\d{6}$/.test(bin) && /^[A-Za-z0-9]{1,19}$/.test(account) ? { ...common, kind: 'transfer', bank: BANKS[bin] || `BIN ${bin}`, account,
+      address: VIETQR_CODES[bin] && value('02', receiver) === 'QRIBFTTA' ? `${account}@${VIETQR_CODES[bin]}` : '' } : null;
   }
-  return fields.some(([id]) => id >= '02' && id <= '51') ? { ...common, kind: 'shop', bank: '', account: '' } : null;
+  return fields.some(([id]) => id >= '02' && id <= '51') ? { ...common, kind: 'shop', bank: '', account: '', address: '' } : null;
 }
 
 /** The same transfer with the amount filled in, so that the bank's app needs no typing. */

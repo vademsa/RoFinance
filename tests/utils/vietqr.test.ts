@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BANK_OPTIONS } from '../../shared/banks';
-import { BANK_APP_CODES, bankAppUrl } from '../../src/lib/bankApps';
+import { BANK_APP_CODES, bankAppUrl, prefilledUrl } from '../../src/lib/bankApps';
 import { crc16, parsePaymentQr, payloadWithAmount } from '../../src/utils/vietqr';
 
 const sign = (body: string) => body + '6304' + crc16(body + '6304');
@@ -12,7 +12,7 @@ const SHOP = sign('00020101021126280010A0000007750110010531427852045812530370454
 
 test('reads the example of the specification and its checksum', () => {
   assert.equal(crc16('123456789'), '29B1');
-  assert.deepEqual(parsePaymentQr(EXAMPLE), { payload: EXAMPLE, kind: 'transfer', bank: 'Sacombank', account: '0011012345678', name: '', note: 'thanh toan don hang', amount: 180000 });
+  assert.deepEqual(parsePaymentQr(EXAMPLE), { payload: EXAMPLE, kind: 'transfer', bank: 'Sacombank', account: '0011012345678', name: '', note: 'thanh toan don hang', amount: 180000, address: '0011012345678@stb' });
   assert.equal(parsePaymentQr(`  ${EXAMPLE}\n`)?.amount, 180000);
 });
 
@@ -44,4 +44,15 @@ test('every bank app belongs to a known bank and opens through its own address',
     for (const phone of ['android', 'ios'] as const) assert.match(bankAppUrl(code, phone)!, /^(?!https?:|javascript:|intent:)[a-z][a-z0-9.-]*:\/\/[\w./]*$/);
   }
   assert.equal(bankAppUrl('STB', 'android'), undefined); assert.equal(bankAppUrl('', 'ios'), undefined);
+});
+
+test('five banks are opened with the transfer filled in, and only when nothing would be lost', () => {
+  const open = parsePaymentQr(OPEN)!, fixed = parsePaymentQr(EXAMPLE)!;
+  assert.equal(prefilledUrl('CTG', open, 45_000), 'https://dl.vietqr.io/pay?app=icb&ba=0123456789@mb&am=45000&tn=Chuyen+tien&url=https://rof.aprwatch.com/da-tra.html');
+  assert.match(prefilledUrl('MB', fixed, 180_000)!, /\?app=mb&ba=0011012345678@stb&am=180000&tn=thanh\+toan\+don\+hang&url=/);
+  assert.deepEqual(BANK_OPTIONS.filter(({ code }) => prefilledUrl(code, open, 1)).map(({ code }) => code).sort(), ['ACB', 'BIDV', 'CTG', 'MB', 'OCB']);
+  assert.equal(prefilledUrl('MB', open, 0), undefined); assert.equal(prefilledUrl('MB', parsePaymentQr(SHOP)!, 500_000), undefined);
+  for (const note of ['DH-123', 'trả tiền', 'a&am=1', 'x'.repeat(91)]) assert.equal(prefilledUrl('MB', { ...open, note }, 1000), undefined, note);
+  assert.ok(!prefilledUrl('MB', { ...open, name: 'A&url=x' }, 1000)!.includes('bn='));
+  const card = parsePaymentQr(sign(OPEN.slice(0, -8).replace('QRIBFTTA', 'QRIBFTTC')))!; assert.equal(card.kind, 'transfer'); assert.equal(prefilledUrl('MB', card, 1000), undefined);
 });
