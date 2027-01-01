@@ -7,12 +7,14 @@ import { crc16, parsePaymentQr, payloadWithAmount } from '../../src/utils/vietqr
 const sign = (body: string) => body + '6304' + crc16(body + '6304');
 // The worked example of the national specification, checksum included.
 const EXAMPLE = '00020101021238570010A00000072701270006970403011300110123456780208QRIBFTTA530370454061800005802VN62340107NPS68690819thanh toan don hang63042E2E';
+// The same transfer without its bill number.
+const NOTED = sign(EXAMPLE.slice(0, -8).replace('62340107NPS68690819', '62230819'));
 const OPEN = sign('00020101021138540010A00000072701240006970422011001234567890208QRIBFTTA53037045802VN');
 const SHOP = sign('00020101021126280010A0000007750110010531427852045812530370454065000005802VN5910PHO HA NOI6005HANOI');
 
 test('reads the example of the specification and its checksum', () => {
   assert.equal(crc16('123456789'), '29B1');
-  assert.deepEqual(parsePaymentQr(EXAMPLE), { payload: EXAMPLE, kind: 'transfer', bank: 'Sacombank', account: '0011012345678', name: '', note: 'thanh toan don hang', amount: 180000, address: '0011012345678@stb' });
+  assert.deepEqual(parsePaymentQr(EXAMPLE), { payload: EXAMPLE, kind: 'transfer', bank: 'Sacombank', account: '0011012345678', name: '', note: 'thanh toan don hang', amount: 180000, address: '' });
   assert.equal(parsePaymentQr(`  ${EXAMPLE}\n`)?.amount, 180000);
 });
 
@@ -47,7 +49,7 @@ test('every bank app belongs to a known bank and opens through its own address',
 });
 
 test('five banks are opened with the transfer filled in, and only when nothing would be lost', () => {
-  const open = parsePaymentQr(OPEN)!, fixed = parsePaymentQr(EXAMPLE)!;
+  const open = parsePaymentQr(OPEN)!, fixed = parsePaymentQr(NOTED)!;
   assert.equal(prefilledUrl('CTG', open, 45_000), 'https://dl.vietqr.io/pay?app=icb&ba=0123456789@mb&am=45000&tn=Chuyen+tien&url=https://rof.aprwatch.com/da-tra.html');
   assert.match(prefilledUrl('MB', fixed, 180_000)!, /\?app=mb&ba=0011012345678@stb&am=180000&tn=thanh\+toan\+don\+hang&url=/);
   assert.deepEqual(BANK_OPTIONS.filter(({ code }) => prefilledUrl(code, open, 1)).map(({ code }) => code).sort(), ['ACB', 'BIDV', 'CTG', 'MB', 'OCB']);
@@ -55,4 +57,20 @@ test('five banks are opened with the transfer filled in, and only when nothing w
   for (const note of ['DH-123', 'trả tiền', 'a&am=1', 'x'.repeat(91)]) assert.equal(prefilledUrl('MB', { ...open, note }, 1000), undefined, note);
   assert.ok(!prefilledUrl('MB', { ...open, name: 'A&url=x' }, 1000)!.includes('bn='));
   const card = parsePaymentQr(sign(OPEN.slice(0, -8).replace('QRIBFTTA', 'QRIBFTTC')))!; assert.equal(card.kind, 'transfer'); assert.equal(prefilledUrl('MB', card, 1000), undefined);
+});
+
+test("the specification's card codes, amounts and questions to the payer are understood", () => {
+  const card = '00020101021138600010A00000072701300006970403011697040311012345670208QRIBFTTC53037045802VN63044F52';
+  const paidCard = '00020101021238600010A00000072701300006970403011697040311012345670208QRIBFTTC530370454061800005802VN62340107NPS68690819thanh toan don hang6304A203';
+  assert.deepEqual([card, paidCard].map((text) => { const { account, amount, address } = parsePaymentQr(text)!; return [account, amount, address]; }), [['9704031101234567', 0, ''], ['9704031101234567', 180_000, '']]);
+  const body = OPEN.slice(0, -8);
+  assert.equal(parsePaymentQr(sign(body + '540650000.'))?.amount, 50_000); // "50000." is valid in the specification.
+  const asked = parsePaymentQr(sign(body + '62070803***'))!;
+  assert.deepEqual([asked.note, asked.address], ['', '']);
+});
+
+test('a bill number or a fee keeps a code out of the address that would lose it', () => {
+  const body = OPEN.slice(0, -8);
+  assert.equal(parsePaymentQr(sign(body + '62060802DH'))?.address, '0123456789@mb');
+  for (const extra of ['62110107NPS6869', '550201', '55020256045000', '55020357041.50']) assert.equal(parsePaymentQr(sign(body + extra))?.address, '', extra);
 });

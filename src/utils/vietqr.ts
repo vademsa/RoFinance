@@ -26,11 +26,14 @@ export interface PaymentQr {
   /** A transfer to an account can carry an amount chosen here; a shop's own code is passed on untouched. */
   kind: 'transfer' | 'shop';
   bank: string; account: string; name: string; note: string;
-  /** `account@bank` when the receiver can be named in a VietQR address; empty for cards and unknown banks. */
+  /** `account@bank` when the receiver can be named in a VietQR address; empty for cards, unknown banks and codes that carry more than an address can hold. */
   address: string;
   /** 0 when the payer decides. */
   amount: number;
 }
+
+/** What a code holds where the payer must type the value. */
+const ASK_PAYER = '***';
 
 function readFields(text: string): Field[] | null {
   const fields: Field[] = [];
@@ -61,13 +64,16 @@ export function parsePaymentQr(text: string): PaymentQr | null {
   if (fields[fields.length - 1][0] !== '63' || crc16(payload.slice(0, -4)) !== value('63').toUpperCase()) return null;
   if (value('53') !== '704') return null;
   const sent = value('54'), amount = Number(sent || 0);
-  if (!Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT || sent && !/^\d+(\.0+)?$/.test(sent)) return null;
-  const common = { payload, amount, name: value('59').trim(), note: value('08', readFields(value('62')) || []).trim() };
+  if (!Number.isInteger(amount) || amount < 0 || amount > MAX_AMOUNT || sent && !/^\d+(\.0*)?$/.test(sent)) return null;
+  const details = readFields(value('62')) || [], note = value('08', details).trim();
+  const common = { payload, amount, name: value('59').trim(), note: note === ASK_PAYER ? '' : note };
+  // A VietQR address has room for the note only: a bill number, a question to the payer or a fee would be lost in it.
+  const plain = !value('55') && (!value('62') || details.length > 0) && details.every(([id, detail]) => id === '08' && detail !== ASK_PAYER);
   const receiver = readFields(value('38')) || [];
   if (value('00', receiver) === VIETQR) {
     const target = readFields(value('01', receiver)) || [], bin = value('00', target), account = value('01', target);
     return /^\d{6}$/.test(bin) && /^[A-Za-z0-9]{1,19}$/.test(account) ? { ...common, kind: 'transfer', bank: BANKS[bin] || `BIN ${bin}`, account,
-      address: VIETQR_CODES[bin] && value('02', receiver) === 'QRIBFTTA' ? `${account}@${VIETQR_CODES[bin]}` : '' } : null;
+      address: plain && VIETQR_CODES[bin] && value('02', receiver) === 'QRIBFTTA' ? `${account}@${VIETQR_CODES[bin]}` : '' } : null;
   }
   return fields.some(([id]) => id >= '02' && id <= '51') ? { ...common, kind: 'shop', bank: '', account: '', address: '' } : null;
 }

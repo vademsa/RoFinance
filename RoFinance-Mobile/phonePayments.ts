@@ -8,7 +8,14 @@ const ALBUM = 'RoFinance', SHARED = { path: 'vietqr.png', directory: Directory.C
 
 export const phonePayments: PhonePayments = {
   async sharePicture(image, title) {
-    const { uri } = await Filesystem.writeFile({ ...SHARED, data: image.slice(image.indexOf(',') + 1) });
+    const data = image.slice(image.indexOf(',') + 1);
+    // The iPhone's web view has the system's share sheet built in; it only opens straight after a tap, so nothing may be awaited before it.
+    const files = [new File([Uint8Array.from(atob(data), (char) => char.charCodeAt(0))], SHARED.path, { type: 'image/png' })];
+    if (navigator.canShare?.({ files })) {
+      try { await navigator.share({ files }); return true; }
+      catch (error) { if ((error as DOMException)?.name === 'AbortError') return false; console.warn('Built-in sharing failed', error); }
+    }
+    const { uri } = await Filesystem.writeFile({ ...SHARED, data });
     try { await Share.share({ files: [uri], dialogTitle: title }); return true; }
     catch (error) { if (/cancel/i.test(String((error as Error)?.message))) return false; throw error; }
   },

@@ -83,8 +83,8 @@ test('sharing hands the bank a picture with the amount, asks for nothing else an
   const dialog = page.getByRole('dialog', { name: 'Quét QR trả tiền' }), send = dialog.getByRole('button', { name: 'Trả bằng Vietcombank' });
   await send.click(); await expect(dialog.getByRole('alert')).toHaveText('Hãy nhập số tiền.');
   await dialog.locator('#qr-amount').fill('68000'); await page.screenshot({ path: info.outputPath('share.png') });
-  await page.evaluate(() => { (window as any).shareError = 'Broken'; }); await send.click(); await expect(dialog.getByRole('alert')).toContainText('chưa được gửi'); await dialog.getByRole('button', { name: 'Sửa số tiền hoặc ngân hàng' }).click();
-  await page.evaluate(() => { (window as any).shareError = 'Share canceled'; }); await send.click(); await expect(dialog.getByRole('alert')).toContainText('chưa được gửi');
+  await page.evaluate(() => { (window as any).shareError = 'Broken'; }); await send.click(); await expect(dialog.getByRole('alert')).toContainText('Lý do: Broken'); await dialog.getByRole('button', { name: 'Sửa số tiền hoặc ngân hàng' }).click();
+  await page.evaluate(() => { (window as any).shareError = 'Share canceled'; }); await send.click(); await expect(dialog.getByRole('alert')).toContainText('chưa có app nào nhận mã');
   await expect(dialog.getByRole('button', { name: 'Đã trả, ghi khoản chi' })).toBeVisible();
   await page.evaluate(() => { (window as any).shareError = ''; }); await dialog.getByRole('button', { name: 'Gửi lại mã' }).click();
   await expect(dialog.getByRole('status')).toContainText('Bạn đã trả 68.000');
@@ -95,6 +95,27 @@ test('sharing hands the bank a picture with the amount, asks for nothing else an
   const form = page.getByRole('dialog', { name: 'Thêm Giao Dịch Mới' });
   await form.getByRole('button', { name: 'Ăn sáng', exact: true }).first().click(); await form.getByRole('button', { name: 'Lưu Giao Dịch' }).click();
   await expect.poll(() => api.finance().transactions[0]).toMatchObject({ amount: 68000, bankAccountId: 'acc-vcb' });
+});
+
+test("the iPhone's own share sheet is used first, and the plugin when it fails", async ({ page }) => {
+  await phoneWithCamera(page, OPEN);
+  await page.addInitScript(() => {
+    const w = window as any; w.shared = [];
+    Object.assign(Navigator.prototype, { canShare: (data: ShareData) => data.files?.[0].type === 'image/png', share: async ({ files }: ShareData) => {
+      if (!navigator.userActivation.isActive) throw new DOMException('No tap', 'NotAllowedError');
+      if (w.sheet) throw new DOMException('x', w.sheet);
+      w.shared.push(files![0].name); (w.pictures ||= []).push(await new Promise((done) => { const reader = new FileReader(); reader.onload = () => done(reader.result); reader.readAsDataURL(files![0]); }));
+    } });
+  });
+  await openPhone(page); await start(page);
+  const dialog = page.getByRole('dialog', { name: 'Quét QR trả tiền' });
+  await dialog.locator('#qr-amount').fill('31000'); await dialog.getByLabel('Trả bằng').selectOption('app:TCB');
+  await page.evaluate(() => { (window as any).sheet = 'AbortError'; }); await dialog.getByRole('button', { name: 'Trả bằng Techcombank' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('chưa có app nào nhận mã'); expect(await page.evaluate(() => (window as any).cached)).toBeUndefined();
+  await page.evaluate(() => { (window as any).sheet = ''; }); await dialog.getByRole('button', { name: 'Gửi lại mã' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Bạn đã trả 31.000'); expect(await page.evaluate(() => (window as any).shared)).toEqual(['vietqr.png']); expect((await savedCode(page)).amount).toBe(31000);
+  await dialog.getByRole('button', { name: 'Sửa số tiền hoặc ngân hàng' }).click(); await page.evaluate(() => { (window as any).sheet = 'DataError'; }); await dialog.getByRole('button', { name: 'Trả bằng Techcombank' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Đã gửi mã'); expect(await page.evaluate(() => Boolean((window as any).cached))).toBe(true);
 });
 
 test('a bank that takes a filled-in transfer opens at once; changing the bank goes back to sharing', async ({ page }, info) => {

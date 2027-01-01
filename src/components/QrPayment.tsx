@@ -100,7 +100,7 @@ export function QrPayment({ accounts, transactions, english, onRecord, onClose }
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [sent, setSent] = useState<{ way: 'share' | 'open' | 'prefilled'; saved: boolean; opened: boolean } | null>(null);
+  const [sent, setSent] = useState<{ way: 'share' | 'open' | 'prefilled'; saved: boolean; opened: boolean; problem?: string } | null>(null);
   useEffect(() => () => { void phonePayments?.forgetPicture(); }, []);
   // The account used for the latest expense is the likeliest one.
   const [source, setSource] = useState(() => {
@@ -133,7 +133,7 @@ export function QrPayment({ accounts, transactions, english, onRecord, onClose }
     if (!isReady()) return;
     setBusy(true);
     try { const opened = await phonePayments!.sharePicture(drawing(), t('Chọn app ngân hàng', 'Choose your bank’s app')); setSent({ way: 'share', saved: true, opened }); }
-    catch { setSent({ way: 'share', saved: false, opened: false }); }
+    catch (cause) { setSent({ way: 'share', saved: false, opened: false, problem: String((cause as Error)?.message || cause).slice(0, 200) }); }
     setBusy(false);
   };
   const openPrefilled = async () => {
@@ -187,7 +187,8 @@ export function QrPayment({ accounts, transactions, english, onRecord, onClose }
       </> : <>
         <p role={sent.saved && (sent.opened || sent.way === 'open' && !address) ? 'status' : 'alert'} className={'text-sm font-semibold leading-relaxed ' + (sent.saved && (sent.opened || sent.way === 'open' && !address) ? 'text-zinc-200' : 'text-amber-300')}>
           {sent.way === 'share' ? sent.opened ? t(`Đã gửi mã sang app ngân hàng. Bạn đã trả ${formatVND(amount)} xong chưa?`, `The code was sent to your bank’s app. Have you paid ${formatVND(amount)}?`)
-            : t('Có vẻ mã chưa được gửi sang app nào. Nếu bạn đã trả xong thì vẫn ghi khoản chi được.', 'The code seems not to have reached an app. If you did pay, you can still record it.')
+            : sent.problem ? t(`Điện thoại không mở được bảng chia sẻ. Lý do: ${sent.problem}`, `The phone could not open its share list. Reason: ${sent.problem}`)
+            : t('Bảng chia sẻ đã đóng mà chưa có app nào nhận mã. Nếu bạn đã trả xong thì vẫn ghi khoản chi được.', 'The share list closed before an app took the code. If you did pay, you can still record it.')
             : sent.way === 'prefilled' ? sent.opened ? t(`Đã mở ${bank}. Bạn đã trả ${formatVND(amount)} xong chưa?`, `${bank} was opened. Have you paid ${formatVND(amount)}?`)
               : t(`Chưa mở được ${bank}. Hãy gửi mã QR sang app ngân hàng.`, `${bank} did not open. Send the QR code to your bank’s app instead.`)
             : !sent.saved ? t('Chưa lưu được ảnh QR vào thư viện. Hãy chụp màn hình mã bên dưới, rồi mở app ngân hàng và chọn ảnh đó.', 'The QR picture could not be saved. Take a screenshot of the code below, then pick it in your bank’s app.')
